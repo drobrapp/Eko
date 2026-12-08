@@ -60,6 +60,7 @@ class Pulse : BroadcastReceiver() {
     }
 
     private fun tick(ctx: Context) {
+        Weather.refresh(ctx)
         val s = Needs.load(ctx)
         if (s.sleeping || Quiet.night()) return
         val p = Needs.prefs(ctx)

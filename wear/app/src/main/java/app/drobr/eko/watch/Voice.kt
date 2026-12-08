@@ -193,6 +193,7 @@ object Buzz {
     }
 
     /** Respuestas a lo que haces tú (con la app abierta: suenan aunque sea tarde). */
+    fun tick(ctx: Context) = go(ctx, longArrayOf(0, 12), intArrayOf(0, 90), force = true)
     fun thanks(ctx: Context) = go(ctx, longArrayOf(0, 40), intArrayOf(0, 120), force = true)
     fun joy(ctx: Context) = go(ctx, longArrayOf(0, 30, 50, 30, 50, 30, 50, 30), intArrayOf(0, 150, 0, 150, 0, 150, 0, 150), force = true)
 }

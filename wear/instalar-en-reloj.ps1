@@ -24,6 +24,8 @@ $apk = Join-Path $env:TEMP 'eko-reloj.apk'
 Invoke-WebRequest $url -OutFile $apk
 Write-Host "Version encontrada: $($rel.name)"
 
+# adb escribe avisos normales por la salida de error: que no paren el script
+$ErrorActionPreference = 'Continue'
 & $adb start-server 2>&1 | Out-Null
 
 function Try-Connect($addr) {
@@ -41,7 +43,8 @@ if (-not (Try-Connect $addr)) {
     Write-Host ''
     Write-Host 'Hay que vincular el reloj (solo una vez).'
     Write-Host 'En el reloj, dentro de Depuracion inalambrica: Vincular nuevo dispositivo.'
-    $pair = (Read-Host 'IP y puerto de la pantalla de vinculacion').Trim()
+    Write-Host 'En esa pantalla salen una IP:puerto (el puerto es DISTINTO al de antes) y un codigo de 6 cifras.'
+    do { $pair = (Read-Host 'IP y puerto de la pantalla de vinculacion').Trim() } while (-not $pair)
     $code = (Read-Host 'Codigo de 6 cifras').Trim()
     & $adb pair $pair $code
     if (-not (Try-Connect $addr)) { Write-Host 'No se pudo conectar con el reloj. Revisa que este en la misma WiFi.'; exit 1 }

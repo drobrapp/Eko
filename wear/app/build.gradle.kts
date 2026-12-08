@@ -37,7 +37,24 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // Arte del valle del PC (src/art): se copia al compilar, sin duplicarlo en el repo
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.get().asFile.resolve("pcAssets"))
 }
+
+val pcAssets = tasks.register<Copy>("pcAssets") {
+    from(rootProject.file("../src/art/valley")) {
+        include("hills-far.webp", "hills-mid.webp", "ground.webp", "cloud.webp", "sun.webp", "moon.webp",
+            "house.webp", "lamp.webp", "bush.webp")
+        into("art")
+    }
+    from(rootProject.file("../src/art")) {
+        include("scarf.webp", "mug.webp", "book.webp", "popcorn.webp", "umbrella.webp", "nightcap.webp",
+            "hat-santa.webp", "hat-pumpkin.webp", "hat-party.webp")
+        into("art")
+    }
+    into(layout.buildDirectory.get().asFile.resolve("pcAssets"))
+}
+tasks.named("preBuild") { dependsOn(pcAssets) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")

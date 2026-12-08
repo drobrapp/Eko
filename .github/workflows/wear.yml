@@ -2,7 +2,7 @@ name: Eko Reloj
 
 on:
   push:
-    branches: [main]
+    branches: [main, eko-3d]
     paths: ['wear/**', '.github/workflows/wear.yml']
   workflow_dispatch:
 

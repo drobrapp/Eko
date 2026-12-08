@@ -48,7 +48,7 @@ val pcAssets = tasks.register<Copy>("pcAssets") {
         into("art")
     }
     from(rootProject.file("../src/art")) {
-        include("scarf.webp", "mug.webp", "book.webp", "popcorn.webp", "umbrella.webp", "nightcap.webp",
+        include("scarf.webp", "cookie.webp", "ball.webp", "fx-heart.webp", "mug.webp", "book.webp", "popcorn.webp", "umbrella.webp", "nightcap.webp",
             "hat-santa.webp", "hat-pumpkin.webp", "hat-party.webp")
         into("art")
     }

@@ -29,7 +29,10 @@ object Quiet {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         return nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
     }
+    /** Con la app abierta y Eko delante, suena siempre: eres tú quien está jugando con él. */
+    @Volatile var foreground = false
     fun canSound(ctx: Context): Boolean {
+        if (foreground) return true
         val am = ctx.getSystemService(AudioManager::class.java)
         return am.ringerMode == AudioManager.RINGER_MODE_NORMAL && !dnd(ctx) && !night()
     }
@@ -136,7 +139,7 @@ object Voice {
         val pcm = ShortArray(samples.size) { (samples[it] / peak * 0.8f * 32767).toInt().toShort() }
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(SR)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -145,7 +148,7 @@ object Voice {
             .setBufferSizeInBytes(pcm.size * 2)
             .build()
         track.write(pcm, 0, pcm.size)
-        track.setVolume(0.6f)
+        track.setVolume(1f)
         track.play()
         Thread.sleep(pcm.size * 1000L / SR + 150)
         track.release()

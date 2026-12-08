@@ -54,6 +54,7 @@ class EkoView(ctx: Context) : View(ctx) {
     private val bScarf = art("scarf.webp")
     private val bMug = art("mug.webp"); private val bBook = art("book.webp"); private val bPopcorn = art("popcorn.webp")
     private val bUmbrella = art("umbrella.webp"); private val bNightcap = art("nightcap.webp")
+    private val bCookie = art("cookie.webp"); private val bBall = art("ball.webp"); private val bHeart = art("fx-heart.webp"); private val bZ = art("z.webp")
     private val bSanta = art("hat-santa.webp"); private val bPumpkin = art("hat-pumpkin.webp"); private val bParty = art("hat-party.webp")
 
     private val img = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -75,7 +76,7 @@ class EkoView(ctx: Context) : View(ctx) {
 
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         w = nw.toFloat(); h = nh.toFloat(); u = w / 466f
-        k = X(140f) / 310f
+        k = X(178f) / 310f
         text.textSize = X(20f)
         small.textSize = X(14f)
         lampLight.shader = RadialGradient(X(108f), X(170f), X(260f),
@@ -421,7 +422,7 @@ class EkoView(ctx: Context) : View(ctx) {
         c.drawOval(-76f, -81f, -8f, -55f, headHl)
         drawEye(c, -32f, 20f, eyes, lookX, lookY, blushA, -1f)
         drawEye(c, 32f, 20f, eyes, lookX, lookY, blushA, 1f)
-        if (action == "eat") c.drawCircle(0f, 64f, 13f * ((actionEnd - t) / 1.6f).coerceIn(0f, 1f), cookie)
+        if (action == "eat") { val cs = 17f * ((actionEnd - t) / 1.6f).coerceIn(0f, 1f); img(c, bCookie, -cs, 64f - cs, cs, 64f + cs) }
         // vaho al respirar cuando hace frío
         if (chilly && !s.sleeping) {
             for (i in 0..1) {
@@ -494,7 +495,7 @@ class EkoView(ctx: Context) : View(ctx) {
         val bw = ls.maxOf { text.measureText(it) } + X(30f)
         val lh = text.textSize * 1.25f
         val bh = lh * ls.size + X(14f)
-        val cx = X(ekoX.coerceIn(160f, 306f)); val bottom = X(214f)
+        val cx = X(ekoX.coerceIn(160f, 306f)); val bottom = X(192f)
         bubble.alpha = (a * 230).toInt(); text.alpha = (a * 255).toInt()
         c.drawRoundRect(cx - bw / 2, bottom - bh, cx + bw / 2, bottom, X(18f), X(18f), bubble)
         var y = bottom - bh + X(7f) + text.textSize
@@ -507,7 +508,7 @@ class EkoView(ctx: Context) : View(ctx) {
         if (s.sleeping || menuOpen || t < sayEnd) return
         val n = s.lowest(); if (s[n] > 25f) return
         val pulse = 1f + sin(t * 4f) * .08f
-        val x = X(ekoX + 52f); val y = X(232f)
+        val x = X(ekoX + 68f); val y = X(206f)
         bubble.alpha = 220; c.drawCircle(x, y, X(17f) * pulse, bubble)
         small.alpha = 255; small.textSize = X(17f); c.drawText(needEmoji[n.ordinal], x, y + X(6f), small); small.textSize = X(14f)
     }
@@ -520,6 +521,7 @@ class EkoView(ctx: Context) : View(ctx) {
     private val dim = Paint().apply { color = 0x6E14101E }
     private val btnFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEBFFFAF4.toInt() }
     private val btnRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val zPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 900, false) }
     private val meter = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
     private fun optPos(i: Int): Pair<Float, Float> {
@@ -538,18 +540,27 @@ class EkoView(ctx: Context) : View(ctx) {
             val on = i == sel
             val r = X(if (on) 40f else 34f)
             val off = s.sleeping && i != 3
-            btnFill.alpha = if (off) 120 else 235
+            btnFill.alpha = if (off) 110 else 225
             c.drawCircle(x, y, r, btnFill)
-            btnRing.color = ringCol[i]; btnRing.strokeWidth = X(if (on) 6f else 4f)
+            btnRing.color = ringCol[i]; btnRing.strokeWidth = X(if (on) 5f else 2.5f); btnRing.alpha = if (on) 255 else 140
             c.drawCircle(x, y, r, btnRing)
+            run {
+                val ic = when (i) { 0 -> bCookie; 1 -> bBall; 2 -> bHeart; else -> if (s.sleeping) bSun else bZ }
+                val isz = r * (if (i == 2) 1.1f else 1.25f); val ih = isz * ic.height / ic.width
+                plainA.alpha = if (off) 90 else 255
+                dst.set(x - isz / 2, y - ih / 2, x + isz / 2, y + ih / 2); c.drawBitmap(ic, null, dst, plainA)
+            }
             // cuánto lo necesita: el arco se llena con la necesidad cubierta
             meter.color = ringCol[i]; meter.strokeWidth = X(3f); meter.alpha = 160
             c.drawArc(x - r - X(7f), y - r - X(7f), x + r + X(7f), y + r + X(7f), -90f, 360f * s.v[i] / 100f, false, meter)
-            small.color = 0xFF46322C.toInt(); small.textSize = X(if (on) 16f else 14f); small.alpha = if (off) 120 else 255
-            val lbl = if (i == 3 && s.sleeping) "Despertar" else labels[i]
-            c.drawText(lbl, x, y + small.textSize * .35f, small)
         }
-        small.textSize = X(14f)
+        // nombre de la opción elegida, en el centro
+        val lbl = if (sel == 3 && s.sleeping) "Despertar" else labels[sel]
+        text.alpha = 255
+        val lw = text.measureText(lbl) + X(28f)
+        bubble.alpha = 230
+        c.drawRoundRect(X(233f) - lw / 2, X(128f), X(233f) + lw / 2, X(162f), X(17f), X(17f), bubble)
+        c.drawText(lbl, X(233f), X(152f), text)
     }
 
     // ---------- pelota ----------
@@ -561,8 +572,9 @@ class EkoView(ctx: Context) : View(ctx) {
         bvy += 900f * dt; ballX += bvx * dt; ballY += bvy * dt
         if (ballY > 352f) { ballY = 352f; bvy = -abs(bvy) * .62f; bvx *= .9f; if (abs(bvy) < 40f) bvy = 0f }
         if (ballX < 60f || ballX > 410f) { bvx = -bvx; ballX = ballX.coerceIn(60f, 410f) }
-        c.drawCircle(X(ballX), X(ballY), X(12f), ballPaint)
-        c.drawCircle(X(ballX - 4f), X(ballY - 4f), X(4f), ballHl)
+        c.save(); c.rotate(ballX * 3f, X(ballX), X(ballY))
+        dst.set(X(ballX - 14f), X(ballY - 14f), X(ballX + 14f), X(ballY + 14f)); c.drawBitmap(bBall, null, dst, img)
+        c.restore()
     }
 
     // ---------- estado y bucle ----------
@@ -644,7 +656,7 @@ class EkoView(ctx: Context) : View(ctx) {
     }
 
     // ---------- gestos ----------
-    private fun onEko(x: Float, y: Float) = hypot(x - X(ekoX), y - X(300f)) < X(75f)
+    private fun onEko(x: Float, y: Float) = hypot(x - X(ekoX), y - X(285f)) < X(92f)
 
     override fun onGenericMotionEvent(e: MotionEvent): Boolean {
         if (e.action == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {

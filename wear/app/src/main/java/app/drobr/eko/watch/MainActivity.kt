@@ -23,7 +23,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Quiet.foreground = true
         eko.greet()
         eko.requestFocus()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Quiet.foreground = false
     }
 }

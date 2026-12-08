@@ -211,6 +211,12 @@ class EkoView(ctx: Context) : View(ctx) {
         lampLight.alpha = (n * 255).toInt()
         c.drawCircle(X(108f), X(170f), X(260f), lampLight)
         glow(c, 108f, 162f, 60f, 0xFFD682, n * .55f)
+    }
+
+    /** Luces de la casa: van detrás de Eko (si pasa por delante, las tapa). */
+    private fun drawHouseLights(c: Canvas) {
+        val n = ((night - .3f) / .7f).coerceIn(0f, 1f)
+        if (n <= 0f) return
         glow(c, 413f, 279f, 30f, 0xFFC86E, n * .7f)
         glow(c, 413f, 279f, 11f, 0xFFC86E, n * .9f)
         glow(c, 287f, 247f, 13f, 0xFFC86E, n * .85f)
@@ -626,6 +632,7 @@ class EkoView(ctx: Context) : View(ctx) {
         drawSky(c, t, dt)
         drawLand(c)
         drawSmoke(c, t)
+        drawHouseLights(c)
         drawEko(c, t)
         if (action == "play") stepBall(c, dt)
         drawSnow(c, t, dt)

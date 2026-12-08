@@ -13,6 +13,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         eko = EkoView(this)
         setContentView(eko)
+        // Mientras la app está abierta, la pantalla no se apaga ni pasa a modo reposo
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Pulse.channel(this)
         Pulse.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 &&

@@ -511,6 +511,7 @@ class EkoView(ctx: Context) : View(ctx) {
             if (ph < .6f && action.isEmpty()) { shiver = sin(t * 60f) * 1.6f; armL = -10f; armR = 10f }
         }
         if (inside && s.sleeping) sitDy = 28f
+        if (listening) { armR = -110f; tilt = -10f; eyes = 'o'; lookX = 2f; blushA = .4f }   // mano a la oreja
         if (carrying) {
             eyes = 'h'; blushA = .9f; bob = 0f; tilt = sin(t * 3f) * 6f
             legL = sin(legPh) * 7f; legR = -sin(legPh) * 7f; armL = 45f; armR = -45f
@@ -523,6 +524,23 @@ class EkoView(ctx: Context) : View(ctx) {
 
         c.save()
         // pies sobre el camino (y = 364 de referencia)
+        var mShape: String? = when (mood) {
+            Needs.Mood.CONTENTO -> "smile"; Needs.Mood.TRISTE -> "frown"; Needs.Mood.HAMBRE -> "wavy"; Needs.Mood.ABURRIDO -> "flat"; else -> null
+        }
+        var mOpen = 0f
+        val prog = ((t - actionStart) / max(.01f, actionEnd - actionStart)).coerceIn(0f, 1f)
+        when (action) {
+            "eat" -> mOpen = abs(sin(t * 11f)) * .8f
+            "yawn" -> mOpen = sin(PI.toFloat() * prog)
+            "stretch" -> mOpen = ((sin(PI.toFloat() * prog) - .55f) * 2.4f).coerceIn(0f, 1f)
+            "joy", "cheer", "pet" -> mShape = "grin"
+            "dance", "wave" -> mShape = "smile"
+        }
+        if (carrying) mShape = "grin"
+        if (listening) { mShape = null; mOpen = .25f }
+        if (t < talkEnd && !s.sleeping) mOpen = max(mOpen, abs(sin(t * 14f)) * .55f)      // mueve la boca al hablar
+        if (s.sleeping) { mShape = null; mOpen = 0f }
+        mOpen = ease(13, mOpen, 16f)
         bob = ease(0, bob, 18f); squash = ease(1, squash, 14f); tilt = ease(2, tilt, 8f)
         armL = ease(3, armL, 9f); armR = ease(4, armR, 9f); headDy = ease(5, headDy, 8f)
         legL = ease(6, legL, 20f); legR = ease(7, legR, 20f); sitDy = ease(8, sitDy, 8f)
@@ -554,6 +572,7 @@ class EkoView(ctx: Context) : View(ctx) {
         c.drawOval(-76f, -81f, -8f, -55f, headHl)
         drawEye(c, -32f, 20f, eyes, lookX, lookY, blushA, -1f)
         drawEye(c, 32f, 20f, eyes, lookX, lookY, blushA, 1f)
+        drawMouth(c, mShape, mOpen)
         if (action == "eat") { val cs = 17f * ((actionEnd - t) / 1.6f).coerceIn(0f, 1f); img(c, bCookie, -cs, 64f - cs, cs, 64f + cs) }
         // vaho al respirar cuando hace frío
         if (chilly && !s.sleeping) {
@@ -608,6 +627,26 @@ class EkoView(ctx: Context) : View(ctx) {
         c.restore()
     }
 
+    // bocas: las mismas formas del Eko del PC (escala 1.5, centradas en 0,40)
+    private val mSmile = Path().apply { moveTo(-6.4f, -1.6f); cubicTo(-5f, 4.6f, 5f, 4.6f, 6.4f, -1.6f) }
+    private val mFrown = Path().apply { moveTo(-6.2f, 3.4f); cubicTo(-4.8f, -2.4f, 4.8f, -2.4f, 6.2f, 3.4f) }
+    private val mWavy = Path().apply { moveTo(-7.5f, 1f); quadTo(-5.6f, -1.8f, -3.75f, 1f); quadTo(-1.9f, 3.8f, 0f, 1f); quadTo(1.9f, -1.8f, 3.75f, 1f); quadTo(5.6f, 3.8f, 7.5f, 1f) }
+    private val mFlat = Path().apply { moveTo(-5f, 1f); quadTo(0f, 0f, 5f, 1f) }
+    private val mGrin = Path().apply { moveTo(-7.6f, -2.4f); cubicTo(-6.4f, 8.6f, 6.4f, 8.6f, 7.6f, -2.4f); close() }
+    private val mTongue = Path().apply { moveTo(-4f, 5.6f); quadTo(0f, 2f, 4f, 5.6f); quadTo(0f, 8.8f, -4f, 5.6f); close() }
+    private val mouthLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A2520.toInt(); style = Paint.Style.STROKE; strokeWidth = 1.8f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val mouthFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3A2520.toInt() }
+    private val tongueFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEC7F8C.toInt() }
+    private var talkEnd = 0f
+
+    private fun drawMouth(c: Canvas, shape: String?, open: Float) {
+        if (open > .12f) { c.drawOval(-5f, 40f - 6.5f * open, 5f, 40f + 6.5f * open, mouthFill); return }
+        val p = when (shape) { "smile" -> mSmile; "frown" -> mFrown; "wavy" -> mWavy; "flat" -> mFlat; "grin" -> mGrin; else -> return }
+        c.save(); c.translate(0f, 40f); c.scale(1.5f, 1.5f)
+        if (shape == "grin") { c.drawPath(mGrin, mouthFill); c.drawPath(mTongue, tongueFill) } else c.drawPath(p, mouthLine)
+        c.restore()
+    }
+
     private val blushL = RadialGradient(-12f, 17f, 13f, intArrayOf(0xFFF2907E.toInt(), 0x00F2907E), null, Shader.TileMode.CLAMP)
     private val blushR = RadialGradient(12f, 17f, 13f, intArrayOf(0xFFF2907E.toInt(), 0x00F2907E), null, Shader.TileMode.CLAMP)
     private val eyeHappy = Path().apply { moveTo(-7f, 2f); quadTo(0f, -7f, 7f, 2f) }
@@ -615,7 +654,7 @@ class EkoView(ctx: Context) : View(ctx) {
     private val eyeHalf = Path().apply { moveTo(-6.8f, -.6f); arcTo(-6.8f, -7.4f, 6.8f, 6.2f, 180f, -180f, false); close() }
 
     // postura suavizada: los cambios de pose se funden en vez de saltar
-    private val pose = FloatArray(13) { Float.NaN }
+    private val pose = FloatArray(14) { Float.NaN }
     private var frameDt = 1f / 60f
     private fun ease(i: Int, target: Float, rate: Float = 10f): Float {
         if (pose[i].isNaN()) pose[i] = target
@@ -688,6 +727,7 @@ class EkoView(ctx: Context) : View(ctx) {
     private val btnRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val zPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 900, false) }
     private val barP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val micRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFE0B048.toInt() }
     private val meter = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
     private fun optPos(i: Int): Pair<Float, Float> {
@@ -769,6 +809,7 @@ class EkoView(ctx: Context) : View(ctx) {
 
     fun speak(line: String, mood: Voice.Mood = Voice.Mood.NEUTRAL, voice: Boolean = true) {
         say = line; sayEnd = now() + 4.5f
+        if (voice) talkEnd = now() + min(2.6f, .25f + line.length * .055f)
         if (voice) Voice.say(context, line, mood, if (mood == Voice.Mood.SAD) 480f else 540f)
     }
     private fun note(line: String) { say = line; sayEnd = now() + 4f }
@@ -824,6 +865,18 @@ class EkoView(ctx: Context) : View(ctx) {
         if (action == "play") stepBall(c, dt)
         if (inside) drawRoomLight(c) else { drawSnow(c, t, dt); drawRain(c, dt); drawLights(c) }
         drawUrgent(c, t)
+        if (listening) {
+            val mx = X(ekoX + 85f); val my = X(feetY - 150f)
+            micRing.strokeWidth = X(3f)
+            for (i in 0..1) {
+                val ph = ((t - listenAt) * 1.3f + i * .5f) % 1f
+                micRing.alpha = ((1f - ph) * 160 * (.4f + micLevel)).toInt().coerceIn(0, 255)
+                c.drawCircle(mx, my, X(22f + ph * 26f + micLevel * 10f), micRing)
+            }
+            bubble.alpha = 235; c.drawCircle(mx, my, X(24f), bubble)
+            val ms = X(30f) * (1f + micLevel * .15f); val mh = ms * bMic.height / bMic.width
+            dst.set(mx - ms / 2, my - mh / 2, mx + ms / 2, my + mh / 2); c.drawBitmap(bMic, null, dst, plain)
+        }
         if (t < sayEnd && !menuOpen) drawSay(c, t)
         drawMenu(c, t)
         drawFade(c, t)
@@ -949,7 +1002,50 @@ class EkoView(ctx: Context) : View(ctx) {
     }
 
     // ---------- hablar con Eko (reconocimiento de voz del propio reloj) ----------
+    // escucha sin interfaz del sistema: todo pasa en el mundo de Eko
+    private var recognizer: android.speech.SpeechRecognizer? = null
+    private var listening = false; private var micLevel = 0f; private var listenAt = 0f
+
     private fun listen() {
+        val act = context as android.app.Activity
+        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            act.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 2)
+            note("Déjame oírte y vuelve a llamarme"); return
+        }
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(context)) { listenWithSystem(); return }
+        val r = recognizer ?: android.speech.SpeechRecognizer.createSpeechRecognizer(context).also { recognizer = it }
+        r.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(p: android.os.Bundle?) { listening = true; listenAt = now(); note("Te escucho…") }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rms: Float) { micLevel = ((rms + 2f) / 12f).coerceIn(0f, 1f) }
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(e: Int) {
+                listening = false
+                if (e == android.speech.SpeechRecognizer.ERROR_NO_MATCH || e == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                    speak("No te he oído bien…", Voice.Mood.ASK)
+                else listenWithSystem()
+            }
+            override fun onResults(b: android.os.Bundle?) {
+                listening = false
+                val heard = b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (heard.isNullOrBlank()) speak("No te he oído bien…", Voice.Mood.ASK) else onHeard(heard)
+            }
+            override fun onPartialResults(b: android.os.Bundle?) {}
+            override fun onEvent(t: Int, b: android.os.Bundle?) {}
+        })
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        runCatching { r.startListening(i) }.onFailure { listenWithSystem() }
+    }
+
+    fun stopListening() { listening = false; runCatching { recognizer?.destroy() }; recognizer = null }
+
+    /** Si el reloj no deja escuchar por detrás, se usa el dictado del sistema. */
+    private fun listenWithSystem() {
+        listening = false
         val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "es-ES")

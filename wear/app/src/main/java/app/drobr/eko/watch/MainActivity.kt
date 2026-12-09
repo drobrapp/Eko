@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         Quiet.foreground = false
+        eko.stopListening()
         live.stop()
     }
 

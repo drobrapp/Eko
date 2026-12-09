@@ -229,11 +229,15 @@ class EkoView(ctx: Context) : View(ctx) {
     private val plain = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val plainA = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
+    private val glowCache = HashMap<String, Shader>()
     private val glowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.SCREEN }
     private fun glow(c: Canvas, x: Float, y: Float, r: Float, rgb: Int, a: Float) {
         if (a <= 0.01f) return
-        val col = ((a.coerceIn(0f, 1f) * 255).toInt() shl 24) or rgb
-        glowP.shader = RadialGradient(X(x), X(y), X(r), intArrayOf(col, col and 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+        val key = "$x,$y,$r,$rgb,$u"
+        glowP.shader = glowCache.getOrPut(key) {
+            RadialGradient(X(x), X(y), X(r), intArrayOf(0xFF000000.toInt() or rgb, rgb and 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+        }
+        glowP.alpha = (a.coerceIn(0f, 1f) * 255).toInt()
         c.drawCircle(X(x), X(y), X(r), glowP)
     }
 
@@ -519,6 +523,10 @@ class EkoView(ctx: Context) : View(ctx) {
 
         c.save()
         // pies sobre el camino (y = 364 de referencia)
+        bob = ease(0, bob, 18f); squash = ease(1, squash, 14f); tilt = ease(2, tilt, 8f)
+        armL = ease(3, armL, 9f); armR = ease(4, armR, 9f); headDy = ease(5, headDy, 8f)
+        legL = ease(6, legL, 20f); legR = ease(7, legR, 20f); sitDy = ease(8, sitDy, 8f)
+        lookX = ease(9, lookX, 10f); lookY = ease(10, lookY, 10f); blushA = ease(11, blushA, 5f); shiver = ease(12, shiver, 30f)
         val kk = if (inside) k * .85f else k          // dentro de casa se ve un poco más pequeño, a escala con los muebles
         c.translate(X(ekoX), X(feetY) - 176f * kk)
         c.scale(kk, kk)
@@ -600,19 +608,34 @@ class EkoView(ctx: Context) : View(ctx) {
         c.restore()
     }
 
+    private val blushL = RadialGradient(-12f, 17f, 13f, intArrayOf(0xFFF2907E.toInt(), 0x00F2907E), null, Shader.TileMode.CLAMP)
+    private val blushR = RadialGradient(12f, 17f, 13f, intArrayOf(0xFFF2907E.toInt(), 0x00F2907E), null, Shader.TileMode.CLAMP)
+    private val eyeHappy = Path().apply { moveTo(-7f, 2f); quadTo(0f, -7f, 7f, 2f) }
+    private val eyeClosed = Path().apply { moveTo(-7f, 0f); quadTo(0f, 5f, 7f, 0f) }
+    private val eyeHalf = Path().apply { moveTo(-6.8f, -.6f); arcTo(-6.8f, -7.4f, 6.8f, 6.2f, 180f, -180f, false); close() }
+
+    // postura suavizada: los cambios de pose se funden en vez de saltar
+    private val pose = FloatArray(13) { Float.NaN }
+    private var frameDt = 1f / 60f
+    private fun ease(i: Int, target: Float, rate: Float = 10f): Float {
+        if (pose[i].isNaN()) pose[i] = target
+        pose[i] += (target - pose[i]) * min(1f, frameDt * rate)
+        return pose[i]
+    }
+
     private fun drawEye(c: Canvas, x: Float, y: Float, e: Char, lx: Float, ly: Float, blushA: Float, side: Float) {
         c.save(); c.translate(x, y)
         if (blushA > 0f) {
-            blush.shader = RadialGradient(12f * side, 17f, 13f, intArrayOf(0xFFF2907E.toInt(), 0x00F2907E), null, Shader.TileMode.CLAMP)
+            blush.shader = if (side < 0) blushL else blushR
             blush.alpha = (blushA * 200).toInt()
             c.drawOval(12f * side - 14f, 10f, 12f * side + 14f, 24f, blush)
         }
         when (e) {
             'o' -> { c.drawCircle(lx, ly, 6.5f, ink); c.drawCircle(lx + 2f, ly - 2f, 1.6f, shine) }
-            'h' -> c.drawPath(Path().apply { moveTo(-7f, 2f); quadTo(0f, -7f, 7f, 2f) }, inkLine)
-            'c' -> c.drawPath(Path().apply { moveTo(-7f, 0f); quadTo(0f, 5f, 7f, 0f) }, inkLine)
+            'h' -> c.drawPath(eyeHappy, inkLine)
+            'c' -> c.drawPath(eyeClosed, inkLine)
             'm' -> {
-                c.drawPath(Path().apply { moveTo(-6.8f, -.6f); arcTo(-6.8f, -7.4f, 6.8f, 6.2f, 180f, -180f, false); close() }, ink)
+                c.drawPath(eyeHalf, ink)
                 c.drawLine(-8f, -.9f, 8f, -.9f, inkLine)
             }
         }
@@ -776,7 +799,7 @@ class EkoView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        val t = now(); val dt = (t - last).coerceIn(0f, .1f); last = t
+        val t = now(); val dt = (t - last).coerceIn(0f, .1f); last = t; frameDt = dt
         if (t - lastReload > 30f) { s = Needs.load(context); lastReload = t; updateTime() }
         if (lastN < 0f) updateTime()
         live?.tick()

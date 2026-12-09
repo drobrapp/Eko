@@ -685,3 +685,21 @@ img.fx-bang, img.fx-ask, img.fx-note, img.fx-drop { width: auto; }
 .card .letter { background: repeating-linear-gradient(#FFFDF8 0 17px, #F0E4D6 17px 18px); border-radius: 6px; padding: 8px 10px; margin: 0 0 8px; box-shadow: inset 0 0 0 1px #EBDCCB; }
 .card .letter small { display: block; font-size: 10.5px; color: #a08a7d; margin-bottom: 2px; }
 .card .letter p { margin: 0; font: italic 12px/18px "Segoe Print", "Comic Sans MS", cursive; color: #4a3a33; }
+
+/* ---------- Eko 3D (eko3d.js): la arcilla la pinta WebGL debajo; aquí se ocultan sus versiones planas ---------- */
+body.eko3d #legL > rect, body.eko3d #legR > rect,
+body.eko3d #armL > ellipse, body.eko3d #armR > ellipse,
+body.eko3d #body > rect, body.eko3d #body > g,
+body.eko3d #head > path, body.eko3d #head > g[clip-path],
+body.eko3d #accBackWrap, body.eko3d #shadow,
+body.eko3d [data-acc="party"], body.eko3d [data-acc="crown"],
+body.eko3d #hat [data-acc="santa"], body.eko3d #hat [data-acc="elf"], body.eko3d #hat [data-acc="reindeer"],
+body.eko3d #hat [data-acc="witch"], body.eko3d #hat [data-acc="pumpkin"], body.eko3d [data-prop="nightcap"],
+body.eko3d [data-prop="headphones"], body.eko3d #accBody [data-acc="scarf"],
+body.eko3d #accBack [data-acc="vampire"], body.eko3d #accBody [data-acc="vampire"],
+body.eko3d [data-prop="mug"], body.eko3d [data-prop="brush"], body.eko3d [data-prop="popcorn"], body.eko3d [data-prop="book"],
+body.eko3d [data-prop="camera"] > image, body.eko3d [data-prop="umbrella"],
+body.eko3d #readGlasses, body.eko3d [data-prop="bowtie"],
+body.eko3d [data-acc="ghost"], body.eko3d #heldBox, body.eko3d #rpsHeldImage, body.eko3d #accBody [data-fly="cape"],
+body.eko3d #eyes, body.eko3d #mouth, body.eko3d #mouthShapes, body.eko3d #snack, body.eko3d #accFace { visibility: hidden; }
+#eko3d, #mochiBack { position: absolute; pointer-events: none; }

@@ -1557,6 +1557,9 @@
 
     const t = clamp(A.turn + P.turn, -1, 1), at = Math.abs(t);
     const th = clamp(t + P.hturn, -1, 1), ath = Math.abs(th);
+    // Con Eko en 3D (eko3d.js) el giro es de verdad: aquí se anulan los trucos planos que fingían el giro
+    const r3 = !!(window.EKO3D && window.EKO3D.on);
+    const ft = r3 ? 0 : t, fat = Math.abs(ft), fth = r3 ? 0 : th, fath = Math.abs(fth);
     const lean = (walking ? t * (S.speed > 100 ? 9 : 5) : 0) + P.sway;
     // Nada de Eko puede salirse por debajo de su ventana (al inclinarse, caerse o girar, Windows lo recortaría):
     // si en el fotograma anterior asomaba por abajo, sube el cuerpo lo justo (y vuelve a bajar poco a poco)
@@ -1603,7 +1606,7 @@
     else { lL = P.legL; lR = P.legR; rL = rR = A.legSwing; }
     // Al aterrizar fuerte, los pies se abren un momento ("splat")
     const spread = A.splat * 9;
-    const xL = 10 * at - spread, xR = -10 * at + spread;
+    const xL = 10 * fat - spread, xR = -10 * fat + spread;
     const sitDrop = 29 * A.sit;
     el.legs.setAttribute("transform", `translate(0 176) scale(1 ${(1 - 0.5 * A.sit).toFixed(3)}) translate(0 -176)`);
     el.legL.setAttribute("transform", `translate(${xL.toFixed(2)} ${lL.toFixed(2)}) rotate(${rL.toFixed(2)} -21 122)`);
@@ -1630,8 +1633,8 @@
       else if (armKey === "L") el.upper.after(el.armL);
       el.pet.appendChild(el.propFront); el.pet.appendChild(el.propHand); el.pet.appendChild(el.antic);
     }
-    const dxL = t > 0 ? 16 * t : -22 * t;
-    const dxR = t > 0 ? -22 * t : 16 * t;
+    const dxL = ft > 0 ? 16 * ft : -22 * ft;
+    const dxR = ft > 0 ? -22 * ft : 16 * ft;
     el.armL.setAttribute("transform", `translate(${dxL.toFixed(2)} ${sitDrop.toFixed(2)}) rotate(${A.pose.aL.toFixed(2)} -50 58)`);
     el.armR.setAttribute("transform", `translate(${dxR.toFixed(2)} ${sitDrop.toFixed(2)}) rotate(${A.pose.aR.toFixed(2)} 50 58)`);
     for (const f of HOOKS.draw) f();
@@ -1660,17 +1663,17 @@
       const r = A.pose.aR * Math.PI / 180, hx = dxR + 50 + 15 * Math.cos(r) - 60 * Math.sin(r), hy = sitDrop + 58 + 15 * Math.sin(r) + 60 * Math.cos(r);
       el.propHand.setAttribute("transform", `translate(${hx.toFixed(1)} ${hy.toFixed(1)})`);
     }
-    el.body.setAttribute("transform", `translate(${(3 * t).toFixed(2)} 0) scale(${(1 - 0.12 * at).toFixed(4)} 1)`);
-    el.bodyHl.setAttribute("transform", `translate(${(4 * t).toFixed(2)} 0)`);
+    el.body.setAttribute("transform", `translate(${(3 * ft).toFixed(2)} 0) scale(${(1 - 0.12 * fat).toFixed(4)} 1)`);
+    el.bodyHl.setAttribute("transform", `translate(${(4 * ft).toFixed(2)} 0)`);
     // Los complementos del cuerpo siguen al cuerpo; el cuello del vampiro y la capa, también a la cabeza y al sentarse
-    const bodyT = `translate(${(3 * t).toFixed(2)} 0) scale(${(1 - 0.12 * at).toFixed(4)} 1)`;
+    const bodyT = `translate(${(3 * ft).toFixed(2)} 0) scale(${(1 - 0.12 * fat).toFixed(4)} 1)`;
     el.accBody.setAttribute("transform", bodyT);
 
     const headDrop = (S.sleeping ? 4 : 0) + P.nod + A.hy;
-    el.accBack.setAttribute("transform", `translate(${(2 * th + A.lag * 0.6).toFixed(2)} ${(sitDrop + Math.min(0, headDrop) * 0.3).toFixed(2)}) scale(${(1 - 0.1 * at).toFixed(4)} 1)`);
-    el.head.setAttribute("transform", `translate(${(4 * th + A.lag).toFixed(2)} ${headDrop.toFixed(2)}) rotate(${(A.tilt + P.tilt).toFixed(2)} 0 40) scale(${(1 - 0.05 * ath).toFixed(4)} 1)`);
-    el.hl.setAttribute("transform", `translate(${(5 * th).toFixed(2)} ${(P.nod * 0.5).toFixed(2)})`);
-    el.hat.setAttribute("transform", `translate(${(10 * th).toFixed(2)} 0)`);
+    el.accBack.setAttribute("transform", `translate(${(2 * fth + A.lag * 0.6).toFixed(2)} ${(sitDrop + Math.min(0, headDrop) * 0.3).toFixed(2)}) scale(${(1 - 0.1 * fat).toFixed(4)} 1)`);
+    el.head.setAttribute("transform", `translate(${(4 * fth + A.lag).toFixed(2)} ${headDrop.toFixed(2)}) rotate(${(A.tilt + P.tilt).toFixed(2)} 0 40) scale(${(1 - 0.05 * fath).toFixed(4)} 1)`);
+    el.hl.setAttribute("transform", `translate(${(5 * fth).toFixed(2)} ${(P.nod * 0.5).toFixed(2)})`);
+    el.hat.setAttribute("transform", `translate(${(10 * fth).toFixed(2)} 0)`);
     // Gorros con punta: la punta y el pompón quedan detrás, al lado contrario de hacia donde va Eko (se dan la vuelta con suavidad)
     A.capS = A.capS ?? 1;
     A.capS += ((S.facing > 0 ? -1 : 1) - A.capS) * 0.16;
@@ -1686,9 +1689,9 @@
     const pos = [];
     el.eyeEls.forEach((e, i) => {
       const base = i === 0 ? -32 : 32;
-      const far = Math.sign(base) !== Math.sign(th) && ath > 0.01;
-      const x = base * (1 - 0.3 * ath) + th * 24;
-      const esx = far ? 1 - 0.3 * ath : 1 - 0.04 * ath;
+      const far = Math.sign(base) !== Math.sign(fth) && fath > 0.01;
+      const x = base * (1 - 0.3 * fath) + fth * 24;
+      const esx = far ? 1 - 0.3 * fath : 1 - 0.04 * fath;
       pos.push([x, esx]);
       e.setAttribute("transform", `translate(${x.toFixed(2)} 20) scale(${esx.toFixed(3)} 1)`);
     });
@@ -1697,20 +1700,20 @@
     const es = P.eyeScale;
     for (const o of el.opens) o.setAttribute("transform", `scale(${es} ${A.blink * es})`);
 
-    el.mouth.setAttribute("cx", (th * 30 + ex * 0.6).toFixed(2));
+    el.mouth.setAttribute("cx", (fth * 30 + ex * 0.6).toFixed(2));
     el.mouth.setAttribute("cy", (40 + ey * 0.6).toFixed(2));
-    el.mouthShapes.setAttribute("transform", `translate(${(th * 30 + ex * 0.6).toFixed(2)} ${(40 + ey * 0.6).toFixed(2)}) scale(${(1 - 0.3 * ath).toFixed(3)} 1)`);
-    el.accFace.setAttribute("transform", `translate(${(th * 30 + ex * 0.6).toFixed(2)} ${(ey * 0.6).toFixed(2)}) scale(${(1 - 0.3 * ath).toFixed(3)} 1)`);
+    el.mouthShapes.setAttribute("transform", `translate(${(fth * 30 + ex * 0.6).toFixed(2)} ${(40 + ey * 0.6).toFixed(2)}) scale(${(1 - 0.3 * fath).toFixed(3)} 1)`);
+    el.accFace.setAttribute("transform", `translate(${(fth * 30 + ex * 0.6).toFixed(2)} ${(ey * 0.6).toFixed(2)}) scale(${(1 - 0.3 * fath).toFixed(3)} 1)`);
     if (shownAcc === "ghost") {
       el.ghostSheet.setAttribute("d", ghostPath(walking || S.fly ? t : 0));
       el.accFront.setAttribute("transform", `translate(0 ${(sitDrop * 0.4).toFixed(2)}) rotate(${((A.tilt + P.tilt) * 0.4).toFixed(2)} 0 40)`);
     }
     if (shownAcc === "pumpkin" && el.carveMouth) {
       el.carves.forEach((c, i) => c.setAttribute("transform", `translate(${(pos[i][0] * 1.15 + ex).toFixed(2)} ${(-4 + ey).toFixed(2)}) scale(${(pos[i][1] * 1.75).toFixed(3)} ${(A.blink < 1 ? 0.3 : 1.75)})`));
-      el.carveMouth.setAttribute("transform", `translate(${(th * 26 + ex * 0.6).toFixed(2)} ${(-6 + ey * 0.6).toFixed(2)}) scale(${(1.35 * (1 - 0.3 * ath)).toFixed(3)} 1.35)`);
+      el.carveMouth.setAttribute("transform", `translate(${(fth * 26 + ex * 0.6).toFixed(2)} ${(-6 + ey * 0.6).toFixed(2)}) scale(${(1.35 * (1 - 0.3 * ath)).toFixed(3)} 1.35)`);
     }
     el.ghostEyes.forEach((g, i) => {
-      g.setAttribute("cx", (pos[i][0] + ex + A.lag + 4 * th).toFixed(2));
+      g.setAttribute("cx", (pos[i][0] + ex + A.lag + 4 * fth).toFixed(2));
       g.setAttribute("cy", (16 + ey + sitDrop * 0.4).toFixed(2));
       g.setAttribute("rx", (11 * pos[i][1]).toFixed(2));
       g.setAttribute("ry", (15 * (A.blink < 1 ? 0.15 : 1)).toFixed(2));
@@ -1722,7 +1725,7 @@
     } else el.heldBox.style.display = "none";
     el.mouth.setAttribute("ry", (P.mouth * 10).toFixed(2));
     el.mouth.setAttribute("rx", (5.5 + P.mouth * 3).toFixed(2));
-    if (P.snack > 0) { el.snack.style.display = "inline"; el.snack.setAttribute("transform", `translate(${(th * 30).toFixed(2)} 54) scale(${(P.snack * 1.7).toFixed(2)})`); }
+    if (P.snack > 0) { el.snack.style.display = "inline"; el.snack.setAttribute("transform", `translate(${(fth * 30).toFixed(2)} 54) scale(${(P.snack * 1.7).toFixed(2)})`); }
     else el.snack.style.display = "none";
 
     // Que el bocadillo no se salga de la pantalla aunque Eko esté pegado al borde
@@ -1733,6 +1736,9 @@
       bubble.style.setProperty("--shift", shift.toFixed(0) + "px");
     }
 
+    // Pose para el Eko 3D (eko3d.js): giro real, articulaciones y lo que el dibujo plano no puede contar
+    window.EKO_RIG = { t, th, sitDrop, headDrop, tilt: A.tilt + P.tilt, lag: A.lag, aL: A.pose.aL, aR: A.pose.aR,
+      lL, lR, rL, rR, spread, sit: A.sit, walking, lean, phase: A.walkPhase, run: S.speed > 100, cape: CAPE, fly: !!S.fly };
     place();
   }
 
@@ -1881,6 +1887,7 @@
     last = now;
     update(dt);
     render();
+    if (window.EKO3D) window.EKO3D.frame();     // cuerpo 3D (eko3d.js), sincronizado con este fotograma
     requestAnimationFrame(frame);
   }
 

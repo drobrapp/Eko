@@ -48,6 +48,7 @@
     pitch: () => "¿Así sueno mejor?",
     walk: (v) => yes(v) ? "¡A pasear!" : "¿Quieto? Bueno, haré yoga",
     fly: (v) => yes(v) ? "¡Capa lista!" : "Guardo la capa… snif",
+    look3d: (v) => yes(v) ? "¡Mírame, ahora tengo volumen!" : "Vuelvo a ser de dibujo",
     follow: (v) => yes(v) ? "¡Te sigo con la mirada!" : "Vale, no te miro… (mucho)",
     ai: (v) => yes(v) ? "¡Voy a poder charlar contigo de verdad!" : "Vale, vuelvo a ser de pocas palabras",
     testAll: (v) => yes(v) ? "¡Todo abierto! Prueba lo que quieras" : "Vuelvo a lo que me he ganado",

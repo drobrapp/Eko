@@ -29,6 +29,7 @@ window.EkoSettings = (() => {
     hideRecord: true,        // esconderse al grabar la pantalla
     hideFull: true,          // esconderse en pantalla completa
     size: 1,                 // 0.8 pequeño, 1 normal, 1.2 grande
+    look3d: true,            // cuerpo en 3D con WebGL (eko3d.js); sin WebGL2 se queda el dibujo plano
     breaks: true,
     breakMinutes: 90,
     scrollMinutes: 20,

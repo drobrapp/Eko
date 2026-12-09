@@ -48,8 +48,13 @@ val pcAssets = tasks.register<Copy>("pcAssets") {
         into("art")
     }
     from(rootProject.file("../src/art")) {
-        include("scarf.webp", "cookie.webp", "ball.webp", "fx-heart.webp", "mug.webp", "book.webp", "popcorn.webp", "umbrella.webp", "nightcap.webp",
+        include("scarf.webp", "cookie.webp", "ball.webp", "fx-heart.webp", "hp-band.webp", "hp-cupL.webp", "hp-cupR.webp", "fx-note.webp", "mug.webp", "book.webp", "popcorn.webp", "umbrella.webp", "nightcap.webp",
             "hat-santa.webp", "hat-pumpkin.webp", "hat-party.webp")
+        into("art")
+    }
+    // la habitación de la casa (la misma del Eko del móvil)
+    from(rootProject.file("../android/app/src/main/assets/eko/art")) {
+        include("casa-vertical.webp")
         into("art")
     }
     into(layout.buildDirectory.get().asFile.resolve("pcAssets"))

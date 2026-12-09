@@ -8,6 +8,7 @@ import android.os.Bundle
 
 class MainActivity : Activity() {
     private lateinit var eko: EkoView
+    private lateinit var live: Steps.Live
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -17,15 +18,18 @@ class MainActivity : Activity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Pulse.channel(this)
         Pulse.schedule(this)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
+        val want = mutableListOf(Manifest.permission.ACTIVITY_RECOGNITION)
+        if (Build.VERSION.SDK_INT >= 33) want += Manifest.permission.POST_NOTIFICATIONS
+        val missing = want.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
+        live = Steps.Live(this) { u -> eko.post { eko.onSteps(u) } }
+        eko.live = live
     }
 
     override fun onResume() {
         super.onResume()
         Quiet.foreground = true
+        live.start()
         eko.greet()
         eko.requestFocus()
     }
@@ -33,5 +37,20 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         Quiet.foreground = false
+        live.stop()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        live.stop(); live.start()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 42 && resultCode == RESULT_OK) {
+            val heard = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
+            eko.post { eko.onHeard(heard) }
+        }
     }
 }

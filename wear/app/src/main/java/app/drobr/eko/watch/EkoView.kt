@@ -54,7 +54,8 @@ class EkoView(ctx: Context) : View(ctx) {
     private val bScarf = art("scarf.webp")
     private val bMug = art("mug.webp"); private val bBook = art("book.webp"); private val bPopcorn = art("popcorn.webp")
     private val bUmbrella = art("umbrella.webp"); private val bNightcap = art("nightcap.webp")
-    private val bCookie = art("cookie.webp"); private val bBall = art("ball.webp"); private val bHeart = art("fx-heart.webp"); private val bZ = art("z.webp")
+    private val bCookie = art("cookie.webp"); private val bBall = art("ball.webp"); private val bHeart = art("fx-heart.webp"); private val bZ = art("z.webp"); private val bMic = art("mic.webp"); private val bRoom = art("casa-vertical.webp")
+    private val bBand = art("hp-band.webp"); private val bCupL = art("hp-cupL.webp"); private val bCupR = art("hp-cupR.webp"); private val bNote = art("fx-note.webp")
     private val bSanta = art("hat-santa.webp"); private val bPumpkin = art("hat-pumpkin.webp"); private val bParty = art("hat-party.webp")
 
     private val img = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -134,6 +135,56 @@ class EkoView(ctx: Context) : View(ctx) {
         val fe = LightingColorFilter(mix(0xFFFFFF, 0x8E96BE, night), 0)
         for (p in listOf(headPaint, bodyPaint, armPaint, armPaintR, legPaintL, legPaintR)) p.colorFilter = fe
         scarfPaint.colorFilter = fe
+        // dentro de casa, de noche, la luz es cálida y tenue (la lámpara encendida)
+        val warm = LightingColorFilter(mix(0xFFFFFF, 0xD2B494, night), 0)
+        roomPaint.colorFilter = warm
+        if (inside) { for (p in listOf(headPaint, bodyPaint, armPaint, armPaintR, legPaintL, legPaintR)) p.colorFilter = warm; scarfPaint.colorFilter = warm }
+    }
+    private val roomPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    // ---------- dentro de casa ----------
+    private var inside = Needs.prefs(ctx).getBoolean("inside", false)
+    private var doorTo = 0; private var fadeAt = -1f; private var swapped = false; private var sleepAfter = false
+    private val fadeP = Paint().apply { color = 0xFF000000.toInt() }
+    private fun ground() = if (inside) 372f else 364f
+    private fun setInside(v: Boolean) { inside = v; Needs.prefs(context).edit().putBoolean("inside", v).apply(); tintAll() }
+
+    private fun drawRoom(c: Canvas) {
+        strip(c, bFar, .9f, 820f, 150f)                       // lo que se ve por la ventana
+        src.set(0, 300, bRoom.width, 1324.coerceAtMost(bRoom.height))
+        dst.set(0f, 0f, w, h); c.drawBitmap(bRoom, src, dst, roomPaint)
+    }
+    private fun drawRoomLight(c: Canvas) {
+        val n = night
+        if (n <= .2f) return
+        glow(c, 440f, 250f, 70f, 0xFFC882, n * .55f)            // lamparita seta
+        glow(c, 240f, 60f, 200f, 0xFFD6A0, n * .18f)            // lámpara del techo
+    }
+    private fun goDoor(dir: Int) { doorTo = dir; action = ""; goTo = true; target = if (dir > 0) 330f else 70f }
+    private fun inHouse(x: Float, y: Float) = x / u in 300f..466f && y / u in 140f..330f
+    private fun inDoor(x: Float, y: Float) = x / u < 100f && y / u in 150f..350f
+
+    private fun stepDoor(t: Float) {
+        if (doorTo == 0) return
+        if (fadeAt < 0f) {
+            target = if (doorTo > 0) 330f else 70f; goTo = true
+            if (abs(ekoX - target) < 3f) { fadeAt = t; swapped = false }
+            return
+        }
+        val ph = (t - fadeAt) / .8f
+        if (ph >= .5f && !swapped) {
+            swapped = true
+            setInside(doorTo > 0)
+            ekoX = if (inside) 70f else 330f; feetY = ground(); target = if (inside) 210f else 250f; goTo = true
+            if (sleepAfter && inside) target = 233f      // entra y se va al centro de la alfombra a dormir
+        }
+        if (ph >= 1f) { fadeAt = -1f; doorTo = 0 }
+    }
+    private fun drawFade(c: Canvas, t: Float) {
+        if (fadeAt < 0f) return
+        val ph = ((t - fadeAt) / .8f).coerceIn(0f, 1f)
+        fadeP.alpha = ((1f - abs(ph - .5f) * 2f) * 255).toInt()
+        c.drawRect(0f, 0f, w, h, fadeP)
     }
 
     // ---------- cielo ----------
@@ -299,6 +350,26 @@ class EkoView(ctx: Context) : View(ctx) {
     private val scarfPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val breath = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F6FA.toInt() }
 
+    // ---------- pasos: cuando caminas, Eko pasea contigo con sus auriculares ----------
+    var live: Steps.Live? = null
+    private var stepInfo = Steps.read(ctx)
+    private var lastCheer = 0f
+    private val withYou get() = live?.walkingNow == true && !s.sleeping
+    private val cheers = listOf("¡Qué bien sienta caminar!", "¡Vamos, vamos!", "Me encanta pasear contigo", "Un pasito, otro pasito…")
+
+    fun onSteps(u: Steps.Update) {
+        stepInfo = u
+        if (u.hitNow && Steps.takeCelebration(context)) celebrate()
+    }
+
+    /** Fiesta por la meta de pasos: salta, bailotea y le salen corazones. */
+    private fun celebrate() {
+        stepInfo = Steps.read(context)
+        play("cheer", 3.2f); Buzz.joy(context)
+        val st = stepInfo
+        speak("¡Lo hemos conseguido! ${Steps.fmt(st.today)} pasos" + if (st.streak > 1) " · ${st.streak} días seguidos" else "", Voice.Mood.HAPPY)
+    }
+
     // objetos: uno en la mano y uno en la cabeza, como mucho
     private var hand: Bitmap? = null; private var headProp: Bitmap? = null
 
@@ -310,10 +381,11 @@ class EkoView(ctx: Context) : View(ctx) {
             else -> null
         }
         headProp = if (s.sleeping || s.mood() == Needs.Mood.SUENO) bNightcap else festive
-        val busy = s.sleeping || action in setOf("eat", "play", "pet", "joy", "yawn", "stretch", "dance")
+        val busy = s.sleeping || doorTo != 0 || action in setOf("eat", "play", "pet", "joy", "yawn", "stretch", "dance", "cheer")
         hand = when {
-            busy -> if (rainy && !s.sleeping) bUmbrella else null
-            rainy -> bUmbrella
+            withYou -> if (rainy && !inside) bUmbrella else null
+            busy -> if (rainy && !inside && !s.sleeping) bUmbrella else null
+            rainy && !inside -> bUmbrella
             hour >= 7f && hour < 10.5f -> bMug
             night > .6f && (hour >= 19f || hour < 1f) ->
                 if (dow == Calendar.FRIDAY || dow == Calendar.SATURDAY) bPopcorn else bBook
@@ -323,29 +395,63 @@ class EkoView(ctx: Context) : View(ctx) {
     private fun img(c: Canvas, b: Bitmap, l: Float, t: Float, r: Float, btm: Float) { dst.set(l, t, r, btm); c.drawBitmap(b, null, dst, scarfPaint) }
 
     // paseo
+    // mantener pulsado: coger a Eko o preguntarle cómo está
+    private var holdAt = -1f; private var holdOnEko = false; private var carrying = false
+    private var carryX = 0f; private var carryY = 0f; private var feetY = 364f; private var fallV = 0f
+    private var lastTapOnEko = false
+    private var goTo = false; private var lastTapT = -9f; private var lastTapX = 0f; private var lastTapY = 0f
     private var ekoX = 215f; private var target = 215f; private var walkWait = 3f; private var walking = false; private var legPh = 0f
 
     private fun walk(dt: Float) {
-        val busy = s.sleeping || (action.isNotEmpty() && action != "play") || hand == bBook || hand == bPopcorn
+        if (carrying) { ekoX = carryX.coerceIn(60f, 406f); feetY = carryY; legPh += dt * 6f; walking = false; return }
+        if (inside && s.sleeping && doorTo == 0) { feetY = ground(); fallV = 0f; walking = false; return }   // dormido en el suelo, donde esté
+        if (doorTo != 0 && fadeAt >= 0f) { walking = false; return }
+        if (sleepAfter && inside && doorTo == 0 && abs(ekoX - target) < 3f) {
+            sleepAfter = false
+            s = Needs.give(context, Need.SUENO, 0f); play("yawn", 1.4f); Voice.yawn(context); note(Lines.thanks(Need.SUENO))
+        }
+        if (feetY < ground() || fallV < 0f) {
+            fallV += 1400f * dt; feetY += fallV * dt
+            if (feetY >= ground()) {
+                feetY = ground()
+                if (fallV > 180f) { fallV = -fallV * .35f; Buzz.tick(context) } else { fallV = 0f; target = ekoX }
+            }
+            walking = false; return
+        }
+        if (withYou && (action.isEmpty() || action == "wave")) {
+            // vas caminando: Eko también, de un lado a otro del camino
+            if (abs(target - ekoX) < 3f) target = if (ekoX < 245f) 330f else 160f
+            ekoX += (target - ekoX).coerceIn(-40f * dt, 40f * dt)
+            legPh += dt * 11f; walking = true
+            val t = now()
+            if (t - lastCheer > 240f && t > sayEnd) { lastCheer = t; speak(cheers.random(), Voice.Mood.HAPPY) }
+            return
+        }
+        val busy = (s.sleeping && doorTo == 0) || (action.isNotEmpty() && action != "play") || hand == bBook || hand == bPopcorn
         if (hand == bBook || hand == bPopcorn) { target = 175f; if (abs(target - ekoX) > 2f) { ekoX += (target - ekoX).coerceIn(-24f * dt, 24f * dt); legPh += dt * 8f; walking = true; return } }
         if (action == "play") target = ballX.coerceIn(150f, 340f)
-        else if (!busy) {
+        else if (!busy && !goTo) {
             walkWait -= dt
             if (walkWait <= 0f && !walking) {
-                walkWait = 4f + Random.nextFloat() * 6f
+                walkWait = 1.5f + Random.nextFloat() * 3f
                 val r = Random.nextFloat()
                 when {
-                    r < .25f -> play("sit", 7f + Random.nextFloat() * 6f)                                   // se sienta a descansar
-                    r < .37f -> play("stretch", 2.4f)                                                       // se estira
-                    r < .52f && s.mood() == Needs.Mood.CONTENTO -> play("dance", 3f)                        // baila si está contento
-                    else -> target = 150f + Random.nextFloat() * 190f
+                    r < .12f -> play("sit", 6f + Random.nextFloat() * 5f)                                   // se sienta a descansar
+                    r < .2f -> play("stretch", 2.4f)                                                        // se estira
+                    r < .3f && s.mood() == Needs.Mood.CONTENTO -> play("dance", 3f)                         // baila si está contento
+                    else -> {                                                                               // se va a otro sitio del camino
+                        var nt = 120f + Random.nextFloat() * 240f
+                        if (abs(nt - ekoX) < 60f) nt = if (ekoX < 240f) ekoX + 90f else ekoX - 90f
+                        target = nt.coerceIn(120f, 360f)
+                    }
                 }
             }
         }
         val d = target - ekoX
         walking = !busy && abs(d) > 2f
+        if (!walking) goTo = false
         if (walking) {
-            val sp = if (action == "play") 70f else 24f
+            val sp = if (action == "play") 70f else if (goTo) 60f else 32f
             ekoX += d.coerceIn(-sp * dt, sp * dt)
             legPh += dt * (if (action == "play") 14f else 8f)
         }
@@ -383,10 +489,15 @@ class EkoView(ctx: Context) : View(ctx) {
             "sit" -> { sitDy = 28f * ((t - actionStart) / .4f).coerceIn(0f, 1f) * ((actionEnd - t) / .4f).coerceIn(0f, 1f); armL = -15f; armR = 15f }
             "stretch" -> {
                 val e = sin(PI.toFloat() * ((t - actionStart) / (actionEnd - actionStart)).coerceIn(0f, 1f))
-                armL = 150f * e; armR = -150f * e; squash = 1f + .06f * e; tilt = 0f; if (e > .5f) eyes = 'c'
+                armL = 100f * e; armR = -100f * e; squash = 1f + .06f * e; tilt = 0f; if (e > .5f) eyes = 'c'
             }
             "dance" -> { bob = -abs(sin(t * 6f)) * 6f; tilt = sin(t * 6f) * 8f; armL = 60f + sin(t * 6f) * 30f; armR = -60f + sin(t * 6f) * 30f; eyes = 'h'; blushA = .6f }
-            "wave" -> { armR = -140f + sin(t * 12f) * 20f; eyes = 'h'; blushA = .5f }
+            "cheer" -> {
+                eyes = 'h'; blushA = 1f
+                bob = -abs(sin(t * 7f)) * 20f; tilt = sin(t * 5f) * 8f
+                armL = 80f + sin(t * 9f) * 20f; armR = -80f - sin(t * 9f) * 20f
+            }
+            "wave" -> { armR = -95f + sin(t * 12f) * 18f; eyes = 'h'; blushA = .5f }
         }
 
         var shiver = 0f
@@ -394,6 +505,11 @@ class EkoView(ctx: Context) : View(ctx) {
             blushA = max(blushA, .6f)
             val ph = t % 7f
             if (ph < .6f && action.isEmpty()) { shiver = sin(t * 60f) * 1.6f; armL = -10f; armR = 10f }
+        }
+        if (inside && s.sleeping) sitDy = 28f
+        if (carrying) {
+            eyes = 'h'; blushA = .9f; bob = 0f; tilt = sin(t * 3f) * 6f
+            legL = sin(legPh) * 7f; legR = -sin(legPh) * 7f; armL = 45f; armR = -45f
         }
         when (hand) {
             bMug -> { armR = -40f }
@@ -403,9 +519,10 @@ class EkoView(ctx: Context) : View(ctx) {
 
         c.save()
         // pies sobre el camino (y = 364 de referencia)
-        c.translate(X(ekoX), X(364f) - 176f * k)
-        c.scale(k, k)
-        c.drawOval(-72f, 166f, 72f, 186f, shadow)
+        val kk = if (inside) k * .85f else k          // dentro de casa se ve un poco más pequeño, a escala con los muebles
+        c.translate(X(ekoX), X(feetY) - 176f * kk)
+        c.scale(kk, kk)
+        if (feetY >= ground() - 1f) c.drawOval(-72f, 166f, 72f, 186f, shadow)
         c.translate(shiver, bob)
         if (hand == bUmbrella) { c.save(); c.translate(86f, 8f); c.rotate(-10f); img(c, bUmbrella, -104f, -176f, 96f, 6f); c.restore() }
         val legTop = 118f + sitDy * .8f
@@ -424,6 +541,7 @@ class EkoView(ctx: Context) : View(ctx) {
         c.save(); c.clipPath(bodyClip); c.drawOval(-36f, 62f, -8f, 114f, bodyHl); c.drawOval(-62f, 35f, 62f, 65f, neck); c.restore()
         if (cold) img(c, bScarf, -49f, 10f + headDy * .5f, 51f, 135f + headDy * .5f)
         c.save(); c.translate(0f, headDy); c.rotate(tilt, 0f, 50f)
+        if (withYou) img(c, bBand, -134.3f, -126f, 134.5f, -14f)
         c.drawPath(headPath, headPaint)
         c.drawOval(-76f, -81f, -8f, -55f, headHl)
         drawEye(c, -32f, 20f, eyes, lookX, lookY, blushA, -1f)
@@ -437,6 +555,24 @@ class EkoView(ctx: Context) : View(ctx) {
                     breath.alpha = ((1f - ph / .7f) * 150 * (1f - night * .4f)).toInt()
                     c.drawCircle(14f + ph * 34f, 44f - ph * 26f, 5f + ph * 13f, breath)
                 }
+            }
+        }
+        if (action == "cheer") {
+            for (i in 0..3) {
+                val ph = ((t - actionStart) * .7f + i * .25f) % 1f
+                plainA.alpha = ((1f - ph) * 255).toInt()
+                val hx = (if (i % 2 == 0) -1f else 1f) * (70f + i * 12f) + sin(ph * 6f + i) * 10f; val hy = -40f - ph * 140f
+                dst.set(hx - 16f, hy - 14f, hx + 16f, hy + 14f); c.drawBitmap(bHeart, null, dst, plainA)
+            }
+        }
+        if (withYou) {
+            img(c, bCupL, -130.4f, -22f, -44.6f, 51.2f); img(c, bCupR, 45.2f, -22f, 131f, 51.2f)
+            // notas que flotan
+            for (i in 0..1) {
+                val ph = (t * .4f + i * .5f) % 1f
+                plainA.alpha = ((1f - ph) * 230).toInt()
+                val nx = 95f + ph * 25f + i * 10f; val ny = -70f - ph * 90f
+                dst.set(nx, ny, nx + 30f, ny + 30f * bNote.height / bNote.width); c.drawBitmap(bNote, null, dst, plainA)
             }
         }
         when (headProp) {
@@ -528,6 +664,7 @@ class EkoView(ctx: Context) : View(ctx) {
     private val btnFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEBFFFAF4.toInt() }
     private val btnRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val zPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 900, false) }
+    private val barP = Paint(Paint.ANTI_ALIAS_FLAG)
     private val meter = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
     private fun optPos(i: Int): Pair<Float, Float> {
@@ -560,6 +697,20 @@ class EkoView(ctx: Context) : View(ctx) {
             meter.color = ringCol[i]; meter.strokeWidth = X(3f); meter.alpha = 160
             c.drawArc(x - r - X(7f), y - r - X(7f), x + r + X(7f), y + r + X(7f), -90f, 360f * s.v[i] / 100f, false, meter)
         }
+        // pasos de hoy y racha
+        val st = stepInfo
+        val l1 = "${Steps.fmt(st.today)} / ${Steps.fmt(st.goal)} pasos"
+        val l2 = if (st.streak > 0) "Racha: ${st.streak} ${if (st.streak == 1) "día" else "días"}" else "Sin racha todavía"
+        small.textSize = X(15f); small.color = 0xFF46322C.toInt(); small.alpha = 255
+        val pw = max(text.measureText(l1), small.measureText(l2)) + X(36f)
+        bubble.alpha = 230
+        c.drawRoundRect(X(233f) - pw / 2, X(360f), X(233f) + pw / 2, X(426f), X(22f), X(22f), bubble)
+        text.alpha = 255; c.drawText(l1, X(233f), X(383f), text)
+        val bw = pw - X(48f); val bx = X(233f) - bw / 2
+        barP.color = 0x33463228; c.drawRoundRect(bx, X(390f), bx + bw, X(396f), X(4f), X(4f), barP)
+        barP.color = 0xFF7FC4D8.toInt(); c.drawRoundRect(bx, X(390f), bx + bw * (st.today.toFloat() / st.goal).coerceIn(0.03f, 1f), X(396f), X(4f), X(4f), barP)
+        c.drawText(l2, X(233f), X(415f), small)
+        small.textSize = X(14f)
         // nombre de la opción elegida, en el centro
         val lbl = if (sel == 3 && s.sleeping) "Despertar" else labels[sel]
         text.alpha = 255
@@ -608,6 +759,8 @@ class EkoView(ctx: Context) : View(ctx) {
         Pulse.clear(context)
         Weather.refresh(context)
         updateTime()
+        if (s.sleeping && !inside) setInside(true)
+        if (!s.sleeping && Steps.takeCelebration(context)) { celebrate(); return }
         if (!s.sleeping) play("wave", 1.6f)
         if (away < 10 * 60_000L) return          // lo has mirado hace poco: solo te saluda con la mano
         when {
@@ -626,21 +779,31 @@ class EkoView(ctx: Context) : View(ctx) {
         val t = now(); val dt = (t - last).coerceIn(0f, .1f); last = t
         if (t - lastReload > 30f) { s = Needs.load(context); lastReload = t; updateTime() }
         if (lastN < 0f) updateTime()
+        live?.tick()
+        if (holdAt > 0f && t - holdAt > .45f) {
+            holdAt = -1f
+            if (holdOnEko && !s.sleeping) {
+                carrying = true; petting = false; action = ""
+                carryX = ekoX; carryY = feetY - 30f
+                Voice.giggle(context); Buzz.thanks(context)
+            } else if (!holdOnEko && !menuOpen) {
+                Buzz.tick(context)
+                if (s.sleeping) note("Zzz…") else { play("wave", 1.2f); speak(Lines.feel(s, stepInfo.today), if (s.v.min() < 45f) Voice.Mood.SAD else Voice.Mood.HAPPY) }
+            }
+        }
         if (action.isNotEmpty() && t > actionEnd) { if (action == "play") endPlay(); action = "" }
         chooseProps()
+        stepDoor(t)
         walk(dt)
         drawSky(c, t, dt)
-        drawLand(c)
-        drawSmoke(c, t)
-        drawHouseLights(c)
+        if (inside) drawRoom(c) else { drawLand(c); drawSmoke(c, t); drawHouseLights(c) }
         drawEko(c, t)
         if (action == "play") stepBall(c, dt)
-        drawSnow(c, t, dt)
-        drawRain(c, dt)
-        drawLights(c)
+        if (inside) drawRoomLight(c) else { drawSnow(c, t, dt); drawRain(c, dt); drawLights(c) }
         drawUrgent(c, t)
         if (t < sayEnd && !menuOpen) drawSay(c, t)
         drawMenu(c, t)
+        drawFade(c, t)
         postInvalidateOnAnimation()
     }
 
@@ -663,7 +826,7 @@ class EkoView(ctx: Context) : View(ctx) {
     }
 
     // ---------- gestos ----------
-    private fun onEko(x: Float, y: Float) = hypot(x - X(ekoX), y - X(285f)) < X(92f)
+    private fun onEko(x: Float, y: Float) = hypot(x - X(ekoX), y - X(feetY - 79f)) < X(92f)
 
     override fun onGenericMotionEvent(e: MotionEvent): Boolean {
         if (e.action == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
@@ -688,12 +851,36 @@ class EkoView(ctx: Context) : View(ctx) {
                     menuOpen = false; return true
                 }
                 if (action == "play" && hypot(x - X(ballX), y - X(ballY)) < X(34f)) { kickBall(); return true }
+                if (doorTo == 0 && !s.sleeping && !onEko(x, y)) {
+                    if (!inside && inHouse(x, y)) { goDoor(1); return true }      // entra en casa
+                    if (inside && inDoor(x, y)) { goDoor(-1); return true }       // sale al valle
+                }
+                val tt = now()
+                if (!onEko(x, y) && !s.sleeping && tt - lastTapT < .32f && hypot(x - lastTapX, y - lastTapY) < X(70f)) {
+                    // doble toque: va corriendo hacia ahí
+                    if (action in setOf("sit", "stretch", "dance", "wave")) action = ""
+                    target = (x / u).coerceIn(110f, 370f); goTo = true; walkWait = 4f
+                    lastTapT = -9f
+                    return true
+                }
+                if (onEko(x, y) && !s.sleeping && lastTapOnEko && tt - lastTapT < .32f) {
+                    // doble toque sobre Eko: te mira y te escucha
+                    lastTapT = -9f; petting = false; holdAt = -1f
+                    play("wave", 1f); note("¿Sí?"); Buzz.tick(context)
+                    postDelayed({ listen() }, 450)
+                    return true
+                }
+                lastTapOnEko = onEko(x, y)
+                lastTapT = tt; lastTapX = x; lastTapY = y
+                holdAt = tt; holdOnEko = onEko(x, y)
                 if (onEko(x, y)) {
                     if (s.sleeping) { wake(); return true }
                     petting = true; petAcc = 0f; lastX = x; lastY = y
                 }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (carrying) { carryX = x / u; carryY = (y / u + 110f).coerceIn(120f, ground()); return true }
+                if (hypot(x - downX, y - downY) > X(14f)) holdAt = -1f
                 // deslizar hacia arriba desde abajo: menú
                 if (!menuOpen && downY > h * .72f && downY - y > h * .18f) { openMenu(); return true }
                 if (petting) {
@@ -707,6 +894,12 @@ class EkoView(ctx: Context) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                holdAt = -1f
+                if (carrying) {
+                    carrying = false; fallV = 0f
+                    s = Needs.give(context, Need.CARINO, 6f)
+                    return true
+                }
                 if (petting && petAcc < 8f && action != "pet") { play("pet", .8f); Voice.giggle(context) }
                 petting = false
             }
@@ -726,9 +919,51 @@ class EkoView(ctx: Context) : View(ctx) {
             0 -> { s = Needs.give(context, Need.HAMBRE, 30f); play("eat", 1.6f); Voice.nom(context); Buzz.thanks(context); note(Lines.thanks(Need.HAMBRE)) }
             1 -> if (s[Need.SUENO] < 12f) speak("Estoy muy cansado…", Voice.Mood.SAD) else startPlay()
             2 -> { s = Needs.give(context, Need.CARINO, 15f); play("pet", 1.2f); Voice.giggle(context); Buzz.thanks(context); note(Lines.thanks(Need.CARINO)) }
-            3 -> if (s.sleeping) wake() else {
+            3 -> if (s.sleeping) wake() else if (!inside) { sleepAfter = true; goDoor(1); note("Me voy a dormir a casa…") } else {
                 s = Needs.give(context, Need.SUENO, 0f); play("yawn", 1.4f); Voice.yawn(context); note(Lines.thanks(Need.SUENO))
             }
+        }
+    }
+
+    // ---------- hablar con Eko (reconocimiento de voz del propio reloj) ----------
+    private fun listen() {
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Habla con Eko")
+        try { (context as android.app.Activity).startActivityForResult(i, 42) }
+        catch (e: Exception) { speak("Uy… no puedo oírte en este reloj", Voice.Mood.SAD) }
+    }
+
+    /** Lo que has dicho: Eko reacciona a palabras clave con frases y gestos suyos. */
+    fun onHeard(raw: String) {
+        val t = java.text.Normalizer.normalize(raw.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
+        fun has(vararg w: String) = w.any { t.contains(it) }
+        s = Needs.load(context)
+        if (s.sleeping && !has("despierta", "buenos dias", "arriba")) { note("Zzz…"); return }
+        when {
+            has("despierta", "buenos dias", "arriba") -> if (s.sleeping) wake() else { play("wave", 1.4f); speak("¡Buenos días!", Voice.Mood.HAPPY) }
+            has("te quiero", "te amo", "guapo", "bonito", "precioso", "mono") -> {
+                s = Needs.give(context, Need.CARINO, 10f); play("pet", 1.4f); Voice.giggle(context); Buzz.thanks(context)
+                note(listOf("¡Yo también te quiero!", "Jijiji, me pongo rojo", "¡Ay, qué cosas dices!").random())
+            }
+            has("como estas", "que tal", "como te encuentras") -> speak(Lines.feel(s, stepInfo.today), if (s.v.min() < 45f) Voice.Mood.SAD else Voice.Mood.HAPPY)
+            has("tienes hambre") -> speak(if (s[Need.HAMBRE] < 45f) "¡Sí! Muchísima" else "No, estoy lleno", Voice.Mood.NEUTRAL)
+            has("tienes sueno", "estas cansado") -> speak(if (s[Need.SUENO] < 45f) "Un poquito, sí…" else "¡Qué va! Estoy despierto", Voice.Mood.NEUTRAL)
+            has("comer", "comida", "galleta", "toma") -> press(0)
+            has("jugar", "juega", "pelota") -> press(1)
+            has("dormir", "a la cama", "buenas noches", "duerme") -> press(3)
+            has("ven", "aqui", "acercate") -> { target = 233f; goTo = true; walkWait = 4f; speak("¡Voy!", Voice.Mood.HAPPY) }
+            has("baila") -> { play("dance", 3f); speak("¡Mira cómo bailo!", Voice.Mood.HAPPY) }
+            has("sientate", "sienta") -> { play("sit", 8f); note("Vale, me siento") }
+            has("salta") -> { play("joy", 1.4f); Buzz.joy(context); Voice.giggle(context) }
+            has("estirate", "estira") -> play("stretch", 2.4f)
+            has("pasos") -> speak("Hoy llevamos ${Steps.fmt(stepInfo.today)} de ${Steps.fmt(stepInfo.goal)} pasos", Voice.Mood.HAPPY)
+            has("tiempo", "frio", "calor", "temperatura", "llueve") ->
+                speak(if (wx.known) "Hace ${wx.temp.toInt()} grados" + (if (rainy) " y llueve" else "") else "No sé qué tiempo hace…", Voice.Mood.NEUTRAL)
+            has("adios", "hasta luego", "chao", "me voy") -> { play("wave", 1.6f); speak("¡Adiós! Vuelve pronto", Voice.Mood.SAD) }
+            has("hola", "eko", "ey", "oye") -> { play("wave", 1.6f); speak(listOf("¡Hola!", "¿Sí? Dime", "¡Aquí estoy!").random(), Voice.Mood.HAPPY) }
+            else -> { play("stretch", .1f); speak(listOf("¿Eh? No te he entendido", "¿Cómo?", "Mmm… ¿qué has dicho?").random(), Voice.Mood.ASK) }
         }
     }
 }

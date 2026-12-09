@@ -54,13 +54,24 @@ class Pulse : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> schedule(ctx)
-            TICK -> tick(ctx)
+            TICK -> {
+                val pending = goAsync()
+                Thread { try { tick(ctx) } finally { pending.finish() } }.start()
+            }
             ANSWER -> onAnswer(ctx, intent.getStringExtra("what") ?: return)
         }
     }
 
     private fun tick(ctx: Context) {
         Weather.refresh(ctx)
+        val st = Steps.sample(ctx)
+        if (st != null && st.hitNow) {
+            val text = "¡Meta cumplida! ${Steps.fmt(st.today)} pasos" + if (st.streak > 1) " · ${st.streak} días seguidos" else ""
+            notifyText(ctx, text)
+            Buzz.call(ctx, Need.JUEGO)
+            Voice.say(ctx, text, Voice.Mood.HAPPY, 600f, 1.1f)
+            return
+        }
         val s = Needs.load(ctx)
         if (s.sleeping || Quiet.night()) return
         val p = Needs.prefs(ctx)
@@ -96,6 +107,16 @@ class Pulse : BroadcastReceiver() {
             .addAction(0, main, if (n == Need.JUEGO) open else answer(ctx, n.key, 2))
             .addAction(0, "Ahora no", answer(ctx, "later", 3))
         NotificationManagerCompat.from(ctx).notify(NOTE_ID, b.build())
+    }
+
+    private fun notifyText(ctx: Context, text: String) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        channel(ctx)
+        val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        NotificationManagerCompat.from(ctx).notify(NOTE_ID, NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_eko).setContentTitle("Eko").setContentText(text)
+            .setContentIntent(open).setAutoCancel(true).build())
     }
 
     private fun onAnswer(ctx: Context, what: String) {

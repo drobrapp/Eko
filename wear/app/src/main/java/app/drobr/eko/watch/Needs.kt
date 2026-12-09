@@ -3,6 +3,7 @@ package app.drobr.eko.watch
 import android.content.Context
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.random.Random
 
 /** Las necesidades de Eko (0 = lo necesita mucho, 100 = está feliz). Bajan solas con el tiempo. Nunca muere. */
 enum class Need(val key: String, val perHour: Float) {
@@ -123,5 +124,26 @@ object Lines {
     fun back() = back.random()
     fun idle() = idle.random()
     fun later() = listOf("Vale… te espero aquí", "Bueno, luego entonces", "Vale, vale").random()
+    /** Lo que te cuenta si le preguntas cómo está (mantener pulsado en el paisaje). */
+    fun feel(s: Needs.State, steps: Int): String {
+        val low = s.lowest()
+        return when {
+            s[low] < 20f -> when (low) {
+                Need.HAMBRE -> "Me muero de hambre…"
+                Need.JUEGO -> "Me aburro muchísimo…"
+                Need.CARINO -> "Me siento un poco solo…"
+                Need.SUENO -> "No puedo más de sueño…"
+            }
+            s[low] < 45f -> when (low) {
+                Need.HAMBRE -> "Tengo un poco de hambre"
+                Need.JUEGO -> "Me apetece jugar un rato"
+                Need.CARINO -> "Me vendrían bien unos mimitos"
+                Need.SUENO -> "Tengo algo de sueño"
+            }
+            s.v.average() > 75 -> listOf("¡Estoy genial!", "Hoy me siento de maravilla", "¡Feliz como una perdiz!").random()
+            steps > 1000 && Random.nextBoolean() -> "Bien. Hoy llevamos ${Steps.fmt(steps)} pasos"
+            else -> listOf("Bien, aquí tranquilo", "Estoy bien, ¿y tú?", "Todo en orden por aquí").random()
+        }
+    }
     fun wake() = listOf("Mmm… ¿ya es de día?", "¡Buenos días!", "Uaaah… hola").random()
 }

@@ -69,11 +69,6 @@ class EkoFaceRenderer(
     override suspend fun createSharedAssets() = Assets()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)   // sin "immediate": arranca cuando la esfera ya está montada
-    init {
-        scope.launch { watchState.isVisible.collect { if (it == true) onVisible() } }
-        // al levantar la muñeca (sale del modo siempre encendida): botecito de saludo, sin sonido ni texto
-        scope.launch { watchState.isAmbient.collect { if (it == false) { onWake(); live.start() } else live.stop() } }
-    }
     override fun onDestroy() { live.stop(); scope.cancel(); super.onDestroy() }
 
     // ---------- arte ----------
@@ -436,6 +431,17 @@ class EkoFaceRenderer(
 
     // ---------- dibujo ----------
     override fun render(canvas: Canvas, bounds: Rect, zonedDateTime: ZonedDateTime, sharedAssets: Assets) {
+        // Si algo falla al dibujar, que al menos se vea la hora (y el error quede en el registro), nunca una esfera negra
+        try { renderEko(canvas, bounds, zonedDateTime) }
+        catch (e: Throwable) {
+            android.util.Log.e("EkoFace", "Error dibujando la esfera", e)
+            canvas.drawColor(Color.BLACK)
+            timeP.textSize = bounds.width() * .22f; timeP.color = Color.WHITE
+            canvas.drawText(String.format(Locale.US, "%02d:%02d", zonedDateTime.hour, zonedDateTime.minute), bounds.exactCenterX(), bounds.exactCenterY() + timeP.textSize * .35f, timeP)
+        }
+    }
+
+    private fun renderEko(canvas: Canvas, bounds: Rect, zonedDateTime: ZonedDateTime) {
         w = bounds.width().toFloat(); h = bounds.height().toFloat(); u = w / 466f
         val t = now(); val dt = (t - last).coerceIn(0f, .1f); last = t
         val ambient = renderParameters.drawMode == DrawMode.AMBIENT
@@ -519,4 +525,11 @@ class EkoFaceRenderer(
     }
 
     override fun renderHighlightLayer(canvas: Canvas, bounds: Rect, zonedDateTime: ZonedDateTime, sharedAssets: Assets) {}
+
+    // Va al final a propósito: así, cuando empieza a escuchar la muñeca, todo lo de arriba ya está creado.
+    init {
+        scope.launch { watchState.isVisible.collect { if (it == true) onVisible() } }
+        // al levantar la muñeca (sale del modo siempre encendida): botecito de saludo, sin sonido ni texto
+        scope.launch { watchState.isAmbient.collect { if (it == false) { onWake(); live.start() } else live.stop() } }
+    }
 }

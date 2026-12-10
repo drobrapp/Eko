@@ -32,7 +32,6 @@ class MainActivity : Activity() {
         live.start()
         eko.greet()
         eko.requestFocus()
-        if (intent?.getBooleanExtra("listen", false) == true) { intent.removeExtra("listen"); eko.listenNow() }
     }
 
     override fun onPause() {

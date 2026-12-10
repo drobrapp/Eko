@@ -97,6 +97,8 @@ class EkoFaceRenderer(
     // esconderse y asomarse
     private var hidden = false; private var hideT = 0f; private var nextHide = 30f; private var showAt = 0f
     private var lastVisibleMs = 0L
+    // charla: de vez en cuando se aleja un momento para contarte algo
+    private var chatting = false; private var nextChat = 40f; private var lastChat = ""
     // gestos
     private var waveAt = -9f; private var squishAt = -9f; private var sneezeAt = -9f; private var yawnAt = -9f; private var nextSneeze = 60f
     private var lookY = 0f
@@ -129,9 +131,9 @@ class EkoFaceRenderer(
         val nowMs = System.currentTimeMillis(); val away = if (lastVisibleMs == 0L) 0L else nowMs - lastVisibleMs; lastVisibleMs = nowMs
         if (hidden) { if (Random.nextFloat() < .6f) { hidden = false; nextHide = t + 30f + Random.nextFloat() * 30f } ; return }
         if (Steps.takeCelebration(ctx)) { celebrate(); return }
-        waveAt = t + .25f                                                   // te saluda con la manita
         if (away > 3_600_000L && !s.sleeping && !far) { far = true; askNeed = null; sayLine = "¡Has vuelto!"; sayUntil = t + 3.5f; cheerUntil = t + 2f }
         if (hourNow >= riseNow - .5f && hourNow < riseNow + 1.5f && Random.nextFloat() < .5f) yawnAt = t + 1.2f   // bostezo mañanero
+        if (!far && Random.nextFloat() < .4f) scope.launch { kotlinx.coroutines.delay(1300); chat() }        // y a veces te cuenta algo
     }
 
     private fun celebrate() {
@@ -145,7 +147,51 @@ class EkoFaceRenderer(
         askNeed = n; askLine = Lines.call(n); askUntil = now() + 25f; far = true
     }
 
-    private fun back() { far = false; askNeed = null; sayUntil = 0f }
+    private fun back() { far = false; askNeed = null; sayUntil = 0f; chatting = false }
+
+    /** Algo que contarte según cómo está, tus pasos, el tiempo o la hora. */
+    private fun chatLine(): String? {
+        val out = ArrayList<String>()
+        val n = s
+        // necesidades a medias (las urgentes ya las pide con botones)
+        if (n[Need.HAMBRE] in 35f..60f) out += listOf("Empiezo a tener hambre…", "Me rugen un poco las tripas")
+        if (n[Need.JUEGO] in 35f..60f) out += listOf("Me apetece jugar un rato", "¿Luego jugamos a la pelota?")
+        if (n[Need.CARINO] in 35f..60f) out += listOf("Un mimito no me vendría mal", "¿Me echas de menos?")
+        if (n[Need.SUENO] in 35f..55f) out += "Tengo un poquito de sueño"
+        if (n[Need.HAMBRE] > 85f) out += "¡Estoy lleno!"
+        if (n.v.average() > 80) out += listOf("Qué bien me lo paso contigo", "¡Hoy estoy de maravilla!")
+        // pasos
+        val st = Steps.read(ctx)
+        if (st.today > 0) out += "Llevamos ${Steps.fmt(st.today)} pasos hoy"
+        val left = st.goal - st.today
+        if (left in 1..1500) out += "¡Ya casi! Nos faltan ${Steps.fmt(left)} pasos"
+        else if (left > 0 && hourNow >= 12f) out += "Nos faltan ${Steps.fmt(left)} pasos para la meta"
+        if (st.today >= st.goal) out += "¡Hoy ya hemos cumplido la meta!"
+        if (st.streak >= 2) out += "Llevamos ${st.streak} días seguidos caminando"
+        if (st.today < 500 && hourNow in 11f..20f) out += "¿Salimos a dar una vuelta?"
+        // tiempo y hora
+        val wx = Weather.read(ctx)
+        if (wx.known) {
+            out += "Hace ${wx.temp.toInt()} grados fuera"
+            if (rainy) out += "Está lloviendo… mejor quedarnos aquí"
+            if (wx.sky == Weather.Sky.CLEAR && hourNow in 10f..18f) out += "¡Qué sol hace hoy!"
+            if (wx.temp < 9f) out += "Brrr, qué frío"
+        }
+        if (hourNow < riseNow + 2f) out += "¡Buenos días!"
+        if (hourNow >= 22f) out += "Ya es tarde… ¿a dormir?"
+        // un recuerdo vuestro
+        Memory.recall(ctx)?.let { out += it }
+        val pick = out.filter { it != lastChat }.randomOrNull() ?: return null
+        lastChat = pick
+        return pick
+    }
+
+    private fun chat() {
+        if (s.sleeping || far) return
+        val l = chatLine() ?: return
+        far = true; askNeed = null; chatting = true
+        sayLine = l; sayUntil = now() + 4.5f; askUntil = sayUntil
+    }
 
     // ---------- toques ----------
     override fun onTapEvent(tapType: Int, tapEvent: TapEvent, complicationSlot: ComplicationSlot?) {
@@ -162,9 +208,10 @@ class EkoFaceRenderer(
         }
         // lejos: botones a los lados y Eko en el centro
         when {
+            chatting -> back()                                        // charlando: un toque y vuelve a asomarse
             hypot(x - 150f, y - 418f) < 42f -> act(askNeed ?: Need.HAMBRE)
             hypot(x - 316f, y - 418f) < 42f -> act(Need.CARINO)
-            y > 200f && abs(x - 233f) < 120f -> openApp(true)     // tocar a Eko lejos: hablarle (abre la app escuchando)
+            y > 200f && abs(x - 233f) < 120f -> openApp(false)    // tocar a Eko lejos: abre la app
             y < 120f -> openApp(false)
             else -> back()
         }
@@ -365,8 +412,8 @@ class EkoFaceRenderer(
         }
         if (arms) {
             // brazos: contento si le has dado algo, gesticula mientras habla, manos a la tripa si tiene hambre
-            val thanks = t < sayUntil && askNeed == null
-            val talking = askNeed != null && t < askUntil
+            val thanks = t < sayUntil && askNeed == null && !chatting
+            val talking = (askNeed != null && t < askUntil) || chatting
             var aL = if (askNeed == Need.HAMBRE) -28f else 14f
             var aR = if (askNeed == Need.HAMBRE) 28f else -14f
             if (thanks) { aL = 80f + sin(t * 9f) * 18f; aR = -80f - sin(t * 9f) * 18f }
@@ -458,6 +505,7 @@ class EkoFaceRenderer(
         if (ambient || far || walkingYou || charging) hidden = false
         else if (!hidden && t > nextHide && t - hello > 5f) { hidden = true; showAt = t + 8f + Random.nextFloat() * 16f }
         else if (hidden && t > showAt) { hidden = false; hello = t; nextHide = t + 30f + Random.nextFloat() * 40f }
+        if (!ambient && !far && !hidden && t > nextChat && t - hello > 3f) { if (Random.nextFloat() < .55f) chat(); nextChat = t + 40f + Random.nextFloat() * 50f }
         if (chilly && !hidden && !far && t > nextSneeze) { sneezeAt = t; nextSneeze = t + 90f + Random.nextFloat() * 120f }
         hideT += ((if (hidden) 1f else 0f) - hideT) * min(1f, dt * (if (hidden) 2.2f else 3.2f))
 
@@ -465,18 +513,11 @@ class EkoFaceRenderer(
         drawTime(canvas, zonedDateTime, ambient, hideT * (1f - farT))
 
         // de cerca (cabeza grande, ojos y mejillas) → lejos (de cintura para arriba, más pequeño)
-        val k = X(.574f * (3.05f + (2.0f - 3.05f) * farT))
-        val eyesY = X(414f + (345f - 414f) * farT + 250f * hideT)
+        val k = X(.574f * (2.7f + (2.0f - 2.7f) * farT))
+        val eyesY = X(424f + (345f - 424f) * farT + 250f * hideT)
         if (hideT < .98f) drawEko(canvas, X(233f), eyesY, k, t, ambient, farT > .3f)
 
         if (!ambient && farT < .3f && hideT < .3f) {
-            // manita que asoma por abajo y te saluda
-            val wp = t - waveAt
-            if (wp in 0f..1.7f) {
-                val rise = sin((wp / 1.7f) * PI.toFloat())
-                canvas.save(); canvas.translate(X(350f), X(505f - rise * 95f)); canvas.rotate(-18f + sin(t * 15f) * 22f)
-                canvas.scale(k * .95f, k * .95f); canvas.drawOval(-14f, -34f, 14f, 34f, handPaint); canvas.restore()
-            }
             // vaho cuando hace frío
             if (chilly) for (i in 0..1) {
                 val ph = ((t * .45f) + i * .5f) % 1f
@@ -517,7 +558,7 @@ class EkoFaceRenderer(
                     dst.set(hx - hs / 2, hy - hs / 2, hx + hs / 2, hy + hs / 2); canvas.drawBitmap(bHeart, null, dst, img)
                 }
                 img.alpha = 255
-            } else {
+            } else if (!chatting) {
                 drawButton(canvas, left, 150f, 418f, 0xFFF0A35E.toInt(), a)
                 drawButton(canvas, bHeart, 316f, 418f, 0xFFF2907E.toInt(), a)
             }

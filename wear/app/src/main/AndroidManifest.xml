@@ -7,7 +7,6 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -39,15 +38,6 @@
             <meta-data android:name="com.google.android.wearable.watchface.preview" android:resource="@drawable/eko_face_preview" />
             <meta-data android:name="com.google.android.wearable.watchface.preview_circular" android:resource="@drawable/eko_face_preview" />
             <meta-data android:name="android.service.wallpaper" android:resource="@xml/watch_face" />
-        </service>
-
-        <service android:name=".EkoTile" android:exported="true"
-            android:label="Eko"
-            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
-            <intent-filter>
-                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
-            </intent-filter>
-            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/eko_face_contento" />
         </service>
 
         <service android:name=".EkoComplication" android:exported="true"

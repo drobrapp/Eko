@@ -1007,13 +1007,6 @@ class EkoView(ctx: Context) : View(ctx) {
                     lastTapT = -9f
                     return true
                 }
-                if (onEko(x, y) && !s.sleeping && lastTapOnEko && tt - lastTapT < .32f) {
-                    // doble toque sobre Eko: te mira y te escucha
-                    lastTapT = -9f; petting = false; holdAt = -1f
-                    play("wave", 1f); note("¿Sí?"); Buzz.tick(context)
-                    postDelayed({ listen() }, 450)
-                    return true
-                }
                 lastTapOnEko = onEko(x, y)
                 lastTapT = tt; lastTapX = x; lastTapY = y
                 holdAt = tt; holdOnEko = onEko(x, y)

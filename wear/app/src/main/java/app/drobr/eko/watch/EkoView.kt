@@ -354,6 +354,45 @@ class EkoView(ctx: Context) : View(ctx) {
     private val scarfPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val breath = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F6FA.toInt() }
 
+    // ---------- sitios a los que va a hacer algo ----------
+    private class Poi(val x: Float, val lx: Float, val ly: Float, val tilt: Float, val lines: List<String>)
+    private val poisOut = listOf(
+        Poi(140f, -1.5f, -3f, -6f, listOf("Qué bonita la farola…", "¿Cuándo se encenderá?")),
+        Poi(330f, 2f, -2f, 6f, listOf("Mi casita", "Qué ganas de entrar…")),
+        Poi(122f, -3f, 1.5f, -10f, listOf("¿Hay algo en el arbusto?", "Huele a hierba")),
+        Poi(233f, 0f, -3.5f, 0f, listOf("Mmm, nubes", "Qué cielo tan bonito hoy")),
+        Poi(362f, 3f, -1f, 8f, listOf("¿Qué habrá por ahí?", "El valle sigue y sigue…")),
+    )
+    private val poisIn = listOf(
+        Poi(233f, 0f, -3.5f, 0f, listOf("Qué bonito se ve el valle", "¿Saldremos luego?")),
+        Poi(140f, -3f, 0f, -8f, listOf("¿Dónde dejé mis cosas?", "Mi cajonera")),
+        Poi(360f, 3f, 0f, 8f, listOf("Qué cómodo parece…", "Mi sillón")),
+        Poi(300f, 2f, -3f, 5f, listOf("Qué cuadro tan bonito")),
+    )
+    private var lastMurmur = 0f
+    private var poi = -1; private var poiLook: Poi? = null
+    private fun pickPoi() {
+        val list = if (inside) poisIn else poisOut
+        var i = Random.nextInt(list.size)
+        if (abs(list[i].x - ekoX) < 30f) i = (i + 1) % list.size
+        poi = i; target = list[i].x
+    }
+    private fun arrive(i: Int) {
+        val list = if (inside) poisIn else poisOut
+        val p = list.getOrNull(i) ?: return
+        poiLook = p
+        play("look", 2.5f + Random.nextFloat() * 2f)
+        if (Random.nextFloat() < .22f && now() > sayEnd) note(p.lines.random())
+    }
+
+    // ---------- mirada: te sigue con los ojos cuando tocas la pantalla ----------
+    private var gazeX = 0f; private var gazeY = 0f; private var gazeUntil = 0f
+    private fun gazeAt(x: Float, y: Float) {
+        gazeX = ((x / u - ekoX) / 110f).coerceIn(-1f, 1f) * 3f
+        gazeY = ((y / u - (feetY - 230f)) / 110f).coerceIn(-1f, 1f) * 3f
+        gazeUntil = now() + 1.4f
+    }
+
     // ---------- pasos: cuando caminas, Eko pasea contigo con sus auriculares ----------
     var live: Steps.Live? = null
     private var stepInfo = Steps.read(ctx)
@@ -443,21 +482,33 @@ class EkoView(ctx: Context) : View(ctx) {
                     r < .12f -> play("sit", 6f + Random.nextFloat() * 5f)                                   // se sienta a descansar
                     r < .2f -> play("stretch", 2.4f)                                                        // se estira
                     r < .3f && s.mood() == Needs.Mood.CONTENTO -> play("dance", 3f)                         // baila si está contento
-                    else -> {                                                                               // se va a otro sitio del camino
-                        var nt = 120f + Random.nextFloat() * 240f
-                        if (abs(nt - ekoX) < 60f) nt = if (ekoX < 240f) ekoX + 90f else ekoX - 90f
-                        target = nt.coerceIn(120f, 360f)
-                    }
+                    else -> pickPoi()                                                                       // va a hacer algo a algún sitio
+
                 }
             }
         }
         val d = target - ekoX
         walking = !busy && abs(d) > 2f
         if (!walking) goTo = false
+        if (!walking && poi >= 0 && action.isEmpty() && !busy) { arrive(poi); poi = -1 }
+        // a veces cambia de idea a medio camino
+        if (walking && poi >= 0 && !goTo && Random.nextFloat() < dt * .04f) { poi = -1; play("think", 1.4f) }
         if (walking) {
             val sp = if (action == "play") 70f else if (goTo) 60f else 32f
             ekoX += d.coerceIn(-sp * dt, sp * dt)
+            val before = (legPh / PI.toFloat()).toInt()
             legPh += dt * (if (action == "play") 14f else 8f)
+            if ((legPh / PI.toFloat()).toInt() != before) Voice.step(context)          // un pasito en cada pisada
+        } else if (action.isEmpty() && !s.sleeping) {
+            val t = now()
+            if (t - lastMurmur > 35f && Random.nextFloat() < dt * .05f) {
+                lastMurmur = t
+                when (s.mood()) {
+                    Needs.Mood.CONTENTO -> Voice.hum(context)
+                    Needs.Mood.ABURRIDO, Needs.Mood.TRISTE -> Voice.sigh(context)
+                    else -> {}
+                }
+            }
         }
     }
 
@@ -501,6 +552,9 @@ class EkoView(ctx: Context) : View(ctx) {
                 bob = -abs(sin(t * 7f)) * 20f; tilt = sin(t * 5f) * 8f
                 armL = 80f + sin(t * 9f) * 20f; armR = -80f - sin(t * 9f) * 20f
             }
+            "look" -> { val p = poiLook; if (p != null) { lookX = p.lx; lookY = p.ly; tilt = p.tilt + sin(t * .9f) * 2f } }
+            "think" -> { armR = -55f; tilt = 9f; lookY = -2.5f; lookX = 1.5f }
+            "notice" -> { bob = -abs(sin((t - actionStart) * 7f)) * 6f; tilt = 0f; lookX = 0f; lookY = 0f; eyes = 'o' }
             "wave" -> { armR = -95f + sin(t * 12f) * 18f; eyes = 'h'; blushA = .5f }
         }
 
@@ -511,6 +565,10 @@ class EkoView(ctx: Context) : View(ctx) {
             if (ph < .6f && action.isEmpty()) { shiver = sin(t * 60f) * 1.6f; armL = -10f; armR = 10f }
         }
         if (inside && s.sleeping) sitDy = 28f
+        if (t < gazeUntil && !s.sleeping && eyes == 'o') { lookX = gazeX; lookY = gazeY }
+        // respiración irregular y aplastarse un poquito en cada paso
+        squash *= 1f + sin(t * .83f) * .008f
+        if (walking) squash *= 1f - .03f * abs(cos(legPh))
         if (listening) { armR = -110f; tilt = -10f; eyes = 'o'; lookX = 2f; blushA = .4f }   // mano a la oreja
         if (carrying) {
             eyes = 'h'; blushA = .9f; bob = 0f; tilt = sin(t * 3f) * 6f
@@ -541,6 +599,7 @@ class EkoView(ctx: Context) : View(ctx) {
         if (t < talkEnd && !s.sleeping) mOpen = max(mOpen, abs(sin(t * 14f)) * .55f)      // mueve la boca al hablar
         if (s.sleeping) { mShape = null; mOpen = 0f }
         mOpen = ease(13, mOpen, 16f)
+        val headLag = ease(14, bob, 7f)
         bob = ease(0, bob, 18f); squash = ease(1, squash, 14f); tilt = ease(2, tilt, 8f)
         armL = ease(3, armL, 9f); armR = ease(4, armR, 9f); headDy = ease(5, headDy, 8f)
         legL = ease(6, legL, 20f); legR = ease(7, legR, 20f); sitDy = ease(8, sitDy, 8f)
@@ -566,7 +625,7 @@ class EkoView(ctx: Context) : View(ctx) {
         c.drawRoundRect(bodyRect, 46f, 46f, bodyPaint)
         c.save(); c.clipPath(bodyClip); c.drawOval(-36f, 62f, -8f, 114f, bodyHl); c.drawOval(-62f, 35f, 62f, 65f, neck); c.restore()
         if (cold) img(c, bScarf, -49f, 10f + headDy * .5f, 51f, 135f + headDy * .5f)
-        c.save(); c.translate(0f, headDy); c.rotate(tilt, 0f, 50f)
+        c.save(); c.translate(0f, headDy + (headLag - bob) * .7f); c.rotate(tilt, 0f, 50f)
         if (withYou) img(c, bBand, -134.3f, -126f, 134.5f, -14f)
         c.drawPath(headPath, headPaint)
         c.drawOval(-76f, -81f, -8f, -55f, headHl)
@@ -654,7 +713,7 @@ class EkoView(ctx: Context) : View(ctx) {
     private val eyeHalf = Path().apply { moveTo(-6.8f, -.6f); arcTo(-6.8f, -7.4f, 6.8f, 6.2f, 180f, -180f, false); close() }
 
     // postura suavizada: los cambios de pose se funden en vez de saltar
-    private val pose = FloatArray(14) { Float.NaN }
+    private val pose = FloatArray(15) { Float.NaN }
     private var frameDt = 1f / 60f
     private fun ease(i: Int, target: Float, rate: Float = 10f): Float {
         if (pose[i].isNaN()) pose[i] = target
@@ -827,13 +886,20 @@ class EkoView(ctx: Context) : View(ctx) {
         if (!s.sleeping && Steps.takeCelebration(context)) { celebrate(); return }
         if (!s.sleeping) play("wave", 1.6f)
         if (away < 10 * 60_000L) return          // lo has mirado hace poco: solo te saluda con la mano
+        // lo que ha hecho mientras no estabas: lo encuentras en otro sitio
+        val aw = if (!s.sleeping) Memory.whileAway(context, away, rainy, hour, night > .6f, inside) else null
+        if (aw != null) { aw.inside?.let { if (it != inside) setInside(it) }; ekoX = aw.x; target = aw.x; feetY = ground() }
+        val mem = if (away > 2 * 3_600_000L) Memory.recall(context) else null
+        val fine = s.mood() == Needs.Mood.NORMAL || s.mood() == Needs.Mood.CONTENTO
         when {
             s.sleeping -> note("Zzz…")
+            month == 0 && day == 24 -> { play("joy", 1.4f); speak("¡Feliz cumpleaños!", Voice.Mood.HAPPY) }
+            !fine -> speak(Lines.call(s.lowest()), Voice.Mood.SAD)
+            aw != null && Random.nextFloat() < .65f -> { play("notice", .9f); speak(aw.line, Voice.Mood.HAPPY) }
+            mem != null && Random.nextFloat() < .6f -> { play("notice", .9f); speak(mem, Voice.Mood.HAPPY) }
             away > 3 * 3_600_000L -> { play("joy", 1.4f); Buzz.joy(context); speak(Lines.back(), Voice.Mood.HAPPY) }
-            s.mood() != Needs.Mood.NORMAL && s.mood() != Needs.Mood.CONTENTO -> speak(Lines.call(s.lowest()), Voice.Mood.SAD)
             wx.sky == Weather.Sky.SNOW && Random.nextFloat() < .5f -> speak("Mira, ¡nieva!", Voice.Mood.HAPPY)
             rainy && Random.nextFloat() < .4f -> speak("Menos mal que tengo paraguas", Voice.Mood.NEUTRAL)
-            month == 0 && day == 24 -> { play("joy", 1.4f); speak("¡Feliz cumpleaños!", Voice.Mood.HAPPY) }
             hour >= 7f && hour < 10.5f && Random.nextFloat() < .4f -> speak("Buenos días… ¿café?", Voice.Mood.NEUTRAL)
             else -> speak(Lines.idle(), Voice.Mood.HAPPY)
         }
@@ -885,6 +951,7 @@ class EkoView(ctx: Context) : View(ctx) {
 
     // ---------- juego ----------
     private fun startPlay() {
+        Memory.record(context, "played")
         catches = 0; ballX = ekoX + 60f; ballY = 200f; bvx = -60f; bvy = 0f
         play("play", 12f); speak("¡Atrápala!", Voice.Mood.HAPPY)
     }
@@ -922,6 +989,7 @@ class EkoView(ctx: Context) : View(ctx) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = x; downY = y
+                gazeAt(x, y)
                 if (menuOpen) {
                     for (i in 0..3) { val (ox, oy) = optPos(i); if (hypot(x - ox, y - oy) < X(44f)) { menuOpen = false; press(i); return true } }
                     menuOpen = false; return true
@@ -955,6 +1023,7 @@ class EkoView(ctx: Context) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_MOVE -> {
+                gazeAt(x, y)
                 if (carrying) { carryX = x / u; carryY = (y / u + 110f).coerceIn(120f, ground()); return true }
                 if (hypot(x - downX, y - downY) > X(14f)) holdAt = -1f
                 // deslizar hacia arriba desde abajo: menú
@@ -964,7 +1033,7 @@ class EkoView(ctx: Context) : View(ctx) {
                     play("pet", .8f)
                     if (petAcc > X(180f)) {
                         petAcc = 0f
-                        s = Needs.give(context, Need.CARINO, 5f)
+                        s = Needs.give(context, Need.CARINO, 5f); Memory.record(context, "pet")
                         if (now() - lastGiggle > 1.3f) { lastGiggle = now(); Voice.giggle(context); Buzz.thanks(context) }
                     }
                 }
@@ -992,9 +1061,9 @@ class EkoView(ctx: Context) : View(ctx) {
         Pulse.clear(context)
         if (s.sleeping && i != 3) { note("Zzz…"); return }
         when (i) {
-            0 -> { s = Needs.give(context, Need.HAMBRE, 30f); play("eat", 1.6f); Voice.nom(context); Buzz.thanks(context); note(Lines.thanks(Need.HAMBRE)) }
+            0 -> { Memory.record(context, "fed"); s = Needs.give(context, Need.HAMBRE, 30f); play("eat", 1.6f); Voice.nom(context); Buzz.thanks(context); note(Lines.thanks(Need.HAMBRE)) }
             1 -> if (s[Need.SUENO] < 12f) speak("Estoy muy cansado…", Voice.Mood.SAD) else startPlay()
-            2 -> { s = Needs.give(context, Need.CARINO, 15f); play("pet", 1.2f); Voice.giggle(context); Buzz.thanks(context); note(Lines.thanks(Need.CARINO)) }
+            2 -> { Memory.record(context, "pet"); s = Needs.give(context, Need.CARINO, 15f); play("pet", 1.2f); Voice.giggle(context); Buzz.thanks(context); note(Lines.thanks(Need.CARINO)) }
             3 -> if (s.sleeping) wake() else if (!inside) { sleepAfter = true; goDoor(1); note("Me voy a dormir a casa…") } else {
                 s = Needs.give(context, Need.SUENO, 0f); play("yawn", 1.4f); Voice.yawn(context); note(Lines.thanks(Need.SUENO))
             }
@@ -1056,6 +1125,7 @@ class EkoView(ctx: Context) : View(ctx) {
 
     /** Lo que has dicho: Eko reacciona a palabras clave con frases y gestos suyos. */
     fun onHeard(raw: String) {
+        Memory.record(context, "talked")
         val t = java.text.Normalizer.normalize(raw.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
         fun has(vararg w: String) = w.any { t.contains(it) }
         s = Needs.load(context)

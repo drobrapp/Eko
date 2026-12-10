@@ -73,4 +73,9 @@ tasks.named("preBuild") { dependsOn(pcAssets) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    // tarjeta (tile) y complicación de la esfera
+    implementation("androidx.wear.tiles:tiles:1.3.0")
+    implementation("androidx.wear.protolayout:protolayout:1.1.0")
+    implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1")
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
 }

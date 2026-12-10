@@ -133,10 +133,10 @@ object Voice {
         return out
     }
 
-    private fun play(ctx: Context, samples: FloatArray) {
+    private fun play(ctx: Context, samples: FloatArray, vol: Float = 1f) {
         if (samples.isEmpty() || !Quiet.canSound(ctx)) return
         val peak = samples.maxOf { abs(it) }.coerceAtLeast(1e-6f)
-        val pcm = ShortArray(samples.size) { (samples[it] / peak * 0.8f * 32767).toInt().toShort() }
+        val pcm = ShortArray(samples.size) { (samples[it] / peak * 0.8f * vol * 32767).toInt().toShort() }
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -158,6 +158,41 @@ object Voice {
 
     fun say(ctx: Context, text: String, mood: Mood = Mood.NEUTRAL, base: Float = 520f, speed: Float = 1f) =
         bg { play(ctx, phrase(text, base, mood, speed)) }
+
+    /** Tarareo cuando está contento: unas notas suaves con la boca cerrada. */
+    fun hum(ctx: Context) = bg {
+        val r = Random(11)
+        val notes = floatArrayOf(520f, 600f, 680f, 600f, 560f, 520f)
+        play(ctx, concat(notes.map { syllable('u', it, 0.16f, null, rnd = r) }), .7f)
+    }
+
+    /** Suspiro de aburrimiento. */
+    fun sigh(ctx: Context) = bg {
+        val r = Random(13)
+        play(ctx, concat(listOf(syllable('a', 430f, 0.75f, 's', glide = -0.35f, rnd = r))), .6f)
+    }
+
+    /** Pasito suave: se genera una vez y se reutiliza (suena muy bajito). */
+    private var stepTrack: AudioTrack? = null
+    fun step(ctx: Context) {
+        if (!Quiet.canSound(ctx)) return
+        runCatching {
+            val tr = stepTrack ?: run {
+                val r = Random(17)
+                val x = syllable('u', 150f + r.nextFloat() * 10f, 0.06f, 'p', rnd = r)
+                val peak = x.maxOf { abs(it) }.coerceAtLeast(1e-6f)
+                val pcm = ShortArray(x.size) { (x[it] / peak * 0.22f * 32767).toInt().toShort() }
+                AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(AudioFormat.Builder().setSampleRate(SR).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size * 2).build()
+                    .also { it.write(pcm, 0, pcm.size); stepTrack = it }
+            }
+            tr.stop(); tr.reloadStaticData(); tr.play()
+        }
+    }
 
     fun giggle(ctx: Context) = bg {
         val r = Random(3)

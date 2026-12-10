@@ -63,6 +63,10 @@ class Pulse : BroadcastReceiver() {
     }
 
     private fun tick(ctx: Context) {
+        try { tickInner(ctx) } finally { EkoTile.refresh(ctx); EkoComplication.refresh(ctx) }
+    }
+
+    private fun tickInner(ctx: Context) {
         Weather.refresh(ctx)
         val st = Steps.sample(ctx)
         if (st != null && st.hitNow) {
@@ -78,12 +82,60 @@ class Pulse : BroadcastReceiver() {
         val now = System.currentTimeMillis()
         if (now - p.getLong("lastCall", 0) < MIN_GAP || now < p.getLong("snooze", 0)) return
         val n = s.lowest()
-        if (s[n] > 35f) return
+        if (s[n] > 35f) { moment(ctx, s, st); return }
         p.edit().putLong("lastCall", now).putString("calling", n.key).apply()
         val text = Lines.call(n)
         notify(ctx, n, text)
         Buzz.call(ctx, n)
         Voice.say(ctx, text, if (n == Need.JUEGO) Voice.Mood.ASK else Voice.Mood.SAD, 480f, 0.9f)
+    }
+
+    /** Mensajes por gusto, no por necesidad: 2-4 al día, con personalidad. */
+    private fun moment(ctx: Context, s: Needs.State, st: Steps.Update?) {
+        val p = Needs.prefs(ctx)
+        val now = System.currentTimeMillis()
+        val cal = java.util.Calendar.getInstance()
+        val h = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f
+        if (h < 8.5f || h > 22.5f) return
+        val today = "${cal.get(java.util.Calendar.YEAR)}-${cal.get(java.util.Calendar.DAY_OF_YEAR)}"
+        if (p.getString("momDay", "") != today) p.edit().putString("momDay", today).putInt("momCount", 0).putString("momKinds", "").apply()
+        val count = p.getInt("momCount", 0)
+        val kinds = p.getString("momKinds", "") ?: ""
+        val wx = Weather.read(ctx)
+        // el tiempo cambia: lo cuenta en cuanto pasa (aunque haya hablado hace poco)
+        val skyNow = wx.sky.name; val skyBefore = p.getString("lastSky", skyNow) ?: skyNow
+        p.edit().putString("lastSky", skyNow).apply()
+        var line: String? = null; var kind = ""
+        if (wx.known && skyNow != skyBefore) {
+            line = when (wx.sky) {
+                Weather.Sky.RAIN, Weather.Sky.STORM -> "¡Está empezando a llover!"
+                Weather.Sky.SNOW -> "¡Mira, está nevando!"
+                Weather.Sky.CLEAR -> if (skyBefore == "RAIN" || skyBefore == "STORM") "Ya ha dejado de llover" else null
+                else -> null
+            }
+            kind = "sky"
+        }
+        if (line == null) {
+            if (count >= 4 || now - p.getLong("lastCall", 0) < 150 * 60_000L) return
+            val goal = st?.goal ?: 5000; val steps = st?.today ?: 0
+            when {
+                h < 11f && "morning" !in kinds -> {
+                    kind = "morning"
+                    line = if (wx.known && wx.temp < 12f) "¡Buenos días! Hace fresquito, me he puesto la bufanda" else "¡Buenos días! ¿Qué tal has dormido?"
+                }
+                h in 17f..20f && steps < goal / 2 && "walk" !in kinds -> { kind = "walk"; line = "¿Salimos a caminar un rato?" }
+                h >= 21.5f && "night" !in kinds -> { kind = "night"; line = "Me voy a dormir prontito… ¡buenas noches!" }
+                h in 12.5f..19.5f && "chat" !in kinds && kotlin.random.Random.nextFloat() < .35f -> {
+                    kind = "chat"
+                    line = listOf("Estoy mirando las nubes", "¿Qué estás haciendo?", "Me aburro un poquito sin ti", "He encontrado una piedra muy redonda").random()
+                }
+            }
+        }
+        val text = line ?: return
+        p.edit().putLong("lastCall", now).putInt("momCount", count + 1).putString("momKinds", "$kinds,$kind").apply()
+        notifyText(ctx, text)
+        Buzz.call(ctx, Need.CARINO)
+        Voice.say(ctx, text, Voice.Mood.HAPPY, 540f)
     }
 
     private fun notify(ctx: Context, n: Need, text: String) {

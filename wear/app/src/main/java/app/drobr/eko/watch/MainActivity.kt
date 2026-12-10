@@ -38,6 +38,7 @@ class MainActivity : Activity() {
         super.onPause()
         Quiet.foreground = false
         eko.stopListening()
+        EkoTile.refresh(this); EkoComplication.refresh(this)
         live.stop()
     }
 

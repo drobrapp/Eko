@@ -6,3 +6,8 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+
+# Firma de los APK: nunca en git
+keystore.properties
+*.keystore
+*.jks

@@ -18,18 +18,26 @@ android {
         versionName = "reloj-0.1.$run"
     }
 
+    // Firma fija para que cada APK nuevo se instale encima del anterior sin desinstalar.
+    // Los datos salen de keystore.properties (raíz del repo, fuera de git) o de variables de entorno EKO_*.
+    val firma = java.util.Properties().apply {
+        val f = rootProject.file("../keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun firmaDato(k: String): String? = firma.getProperty(k) ?: System.getenv("EKO_" + k.uppercase())
+    val hayFirma = firmaDato("storeFile") != null && firmaDato("storePassword") != null
     signingConfigs {
-        create("eko") {
-            storeFile = rootProject.file("../android/app/eko-movil.keystore")
-            storePassword = "eko-movil"
-            keyAlias = "eko"
-            keyPassword = "eko-movil"
+        if (hayFirma) create("eko") {
+            storeFile = rootProject.projectDir.parentFile.resolve(firmaDato("storeFile")!!)
+            storePassword = firmaDato("storePassword")
+            keyAlias = firmaDato("keyAlias") ?: "eko"
+            keyPassword = firmaDato("keyPassword")
         }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("eko")
+            if (hayFirma) signingConfig = signingConfigs.getByName("eko")
         }
     }
     compileOptions {

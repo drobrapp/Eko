@@ -24,7 +24,17 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      # La firma vive en los secretos del repo, nunca en git
+      - name: Preparar firma
+        env:
+          EKO_KEYSTORE_B64: ${{ secrets.EKO_KEYSTORE_B64 }}
+        run: echo "$EKO_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/eko.keystore"
+
       - name: Compilar APK
+        env:
+          EKO_STOREFILE: ${{ runner.temp }}/eko.keystore
+          EKO_STOREPASSWORD: ${{ secrets.EKO_STORE_PASSWORD }}
+          EKO_KEYPASSWORD: ${{ secrets.EKO_KEY_PASSWORD }}
         run: gradle -p android assembleRelease
 
       # Se publica como «prerelease» para no tocar las actualizaciones de Windows

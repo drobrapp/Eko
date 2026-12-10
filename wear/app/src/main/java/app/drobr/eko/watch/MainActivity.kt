@@ -32,6 +32,7 @@ class MainActivity : Activity() {
         live.start()
         eko.greet()
         eko.requestFocus()
+        if (intent?.getBooleanExtra("listen", false) == true) { intent.removeExtra("listen"); eko.listenNow() }
     }
 
     override fun onPause() {
@@ -54,5 +55,10 @@ class MainActivity : Activity() {
             val heard = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
             eko.post { eko.onHeard(heard) }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
     }
 }

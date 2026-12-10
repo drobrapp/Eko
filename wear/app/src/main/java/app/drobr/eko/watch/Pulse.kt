@@ -132,7 +132,8 @@ class Pulse : BroadcastReceiver() {
             }
         }
         val text = line ?: return
-        p.edit().putLong("lastCall", now).putInt("momCount", count + 1).putString("momKinds", "$kinds,$kind").apply()
+        p.edit().putLong("lastCall", now).putInt("momCount", count + 1).putString("momKinds", "$kinds,$kind")
+            .putString("faceMsg", text).putLong("faceMsgAt", now).apply()      // la esfera también te lo dice
         notifyText(ctx, text)
         Buzz.call(ctx, Need.CARINO)
         Voice.say(ctx, text, Voice.Mood.HAPPY, 540f)

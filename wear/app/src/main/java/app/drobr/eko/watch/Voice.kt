@@ -31,8 +31,10 @@ object Quiet {
     }
     /** Con la app abierta y Eko delante, suena siempre: eres tú quien está jugando con él. */
     @Volatile var foreground = false
+    /** Mientras juegas con Eko desde la esfera, también suena. */
+    @Volatile var interactUntil = 0L
     fun canSound(ctx: Context): Boolean {
-        if (foreground) return true
+        if (foreground || System.currentTimeMillis() < interactUntil) return true
         val am = ctx.getSystemService(AudioManager::class.java)
         return am.ringerMode == AudioManager.RINGER_MODE_NORMAL && !dnd(ctx) && !night()
     }

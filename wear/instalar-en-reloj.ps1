@@ -53,7 +53,17 @@ if (-not (Try-Connect $addr)) {
 }
 
 Write-Host 'Instalando Eko en el reloj...'
-& $adb -s $addr install -r $apk
+$res = (& $adb -s $addr install -r $apk 2>&1) -join ' '
+Write-Host $res
+if ($res -match 'UPDATE_INCOMPATIBLE|signatures do not match') {
+  Write-Host ''
+  Write-Host 'La version del reloj tiene otra firma y no se puede instalar encima.'
+  Write-Host 'Para instalar hay que desinstalar la anterior: Eko empezara de cero en el reloj (necesidades, racha y recuerdos).'
+  $ok = Read-Host 'Desinstalar la version anterior e instalar la nueva? (s/n)'
+  if ($ok -ne 's') { Write-Host 'No se ha cambiado nada.'; exit 1 }
+  & $adb -s $addr uninstall app.drobr.eko
+  & $adb -s $addr install $apk
+}
 & $adb -s $addr shell am start -n app.drobr.eko/app.drobr.eko.watch.MainActivity | Out-Null
 Write-Host ''
 Write-Host 'Listo. Mira el reloj :)'

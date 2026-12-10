@@ -1110,6 +1110,9 @@ class EkoView(ctx: Context) : View(ctx) {
         runCatching { r.startListening(i) }.onFailure { listenWithSystem() }
     }
 
+    /** Desde la esfera: abrir la app ya escuchando. */
+    fun listenNow() { if (!s.sleeping) { play("wave", 1f); note("¿Sí?"); postDelayed({ listen() }, 600) } }
+
     fun stopListening() { listening = false; runCatching { recognizer?.destroy() }; recognizer = null }
 
     /** Si el reloj no deja escuchar por detrás, se usa el dictado del sistema. */

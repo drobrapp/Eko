@@ -78,4 +78,6 @@ dependencies {
     implementation("androidx.wear.protolayout:protolayout:1.1.0")
     implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1")
     implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    // esfera propia de Eko
+    implementation("androidx.wear.watchface:watchface:1.2.1")
 }

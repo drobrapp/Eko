@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -22,11 +24,11 @@ android {
 
     // Firma fija para que cada APK nuevo se instale encima del anterior sin desinstalar.
     // Los datos salen de keystore.properties (raíz del repo, fuera de git) o de variables de entorno EKO_*.
-    val firma = java.util.Properties().apply {
+    val firma = Properties().apply {
         val f = rootProject.file("../keystore.properties")
         if (f.exists()) f.inputStream().use { load(it) }
     }
-    fun firmaDato(k: String): String? = firma.getProperty(k) ?: System.getenv("EKO_" + k.uppercase())
+    fun firmaDato(k: String): String? = (firma.getProperty(k) ?: System.getenv("EKO_" + k.uppercase()))?.takeIf { it.isNotBlank() }
     val hayFirma = firmaDato("storeFile") != null && firmaDato("storePassword") != null
     signingConfigs {
         if (hayFirma) create("eko") {

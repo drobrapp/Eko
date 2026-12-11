@@ -973,7 +973,7 @@ class EkoFaceRenderer(
 
     // ---------- regalos y galería ----------
     private val bParcel = art("parcel.webp"); private val bSpark = art("fx-spark.webp"); private val bCrown = art("hat-crown.webp")
-    private val glowP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val giftGlow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFAF4.toInt() }
     private val pillT = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF46322C.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
     private val pillS = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFC8786A.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
@@ -1022,8 +1022,8 @@ class EkoFaceRenderer(
             if (op > .3f && it != null && b != null) {
                 val ap = ((op - .3f) / .5f).coerceIn(0f, 1f)
                 val pop = (1f - (1f - ap) * (1f - ap)) * (1f + .18f * sin(ap * PI.toFloat()))
-                glowP.shader = RadialGradient(X(233f), X(300f), X(120f), intArrayOf(0x99FFECAA.toInt(), 0x00FFECAA), null, Shader.TileMode.CLAMP)
-                c.drawCircle(X(233f), X(300f), X(120f), glowP)
+                giftGlow.shader = RadialGradient(X(233f), X(300f), X(120f), intArrayOf(0x99FFECAA.toInt(), 0x00FFECAA), null, Shader.TileMode.CLAMP)
+                c.drawCircle(X(233f), X(300f), X(120f), giftGlow)
                 drawSparks(c, t, ap)
                 bmpAt(c, b, 233f, 300f + sin(t * 2f) * 6f, 120f * pop)
                 if (ap > .6f) drawPill(c, it.name, 372f, 22f, "NUEVO · ${Treasures.owned(ctx).size} de ${Treasures.all.size}")

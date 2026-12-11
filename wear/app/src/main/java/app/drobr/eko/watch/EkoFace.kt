@@ -38,6 +38,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -105,7 +106,9 @@ class EkoFaceRenderer(
     // lo que pasa en el reloj
     private var charging = false; private var lastCheck = -99f
     private var walkingYou = false; private var cheerUntil = 0f
+    private var eatAt = -99f; private var petAt = -99f     // comiendo galleta / recibiendo mimos
     private var hourNow = 12f; private var riseNow = 8f; private var sunX = 233f
+    private var monthNow = 1; private var dayNow = 1; private var glassesUntil = 0f
     private var rainy = false; private var chilly = false
     private val live = Steps.Live(ctx) { u -> if (u.hitNow && Steps.takeCelebration(ctx)) celebrate() }
 
@@ -133,6 +136,7 @@ class EkoFaceRenderer(
         if (Steps.takeCelebration(ctx)) { celebrate(); return }
         if (away > 3_600_000L && !s.sleeping && !far) { far = true; askNeed = null; sayLine = "¡Has vuelto!"; sayUntil = t + 3.5f; cheerUntil = t + 2f }
         if (hourNow >= riseNow - .5f && hourNow < riseNow + 1.5f && Random.nextFloat() < .5f) yawnAt = t + 1.2f   // bostezo mañanero
+        if (t > glassesUntil && Random.nextFloat() < (if (hourNow >= 19f) .25f else .1f)) glassesUntil = t + 60f + Random.nextFloat() * 120f   // gafas porque le apetece
         if (!far && Random.nextFloat() < .4f) scope.launch { kotlinx.coroutines.delay(1300); chat() }        // y a veces te cuenta algo
     }
 
@@ -226,8 +230,11 @@ class EkoFaceRenderer(
             Need.JUEGO -> { openApp(false); return }
         }
         Buzz.thanks(ctx)
-        sayLine = Lines.thanks(n); sayUntil = now() + 3.5f
-        askNeed = null; askUntil = now() + 3.5f
+        val t = now()
+        when (n) { Need.HAMBRE -> eatAt = t; Need.CARINO -> petAt = t; else -> {} }
+        val dur = if (n == Need.HAMBRE || n == Need.CARINO) 4.2f else 3.5f
+        sayLine = if (n == Need.HAMBRE) "Ñam, ñam…" else Lines.thanks(n); sayUntil = t + dur
+        askNeed = null; askUntil = t + dur
         EkoTile.refresh(ctx)
     }
 
@@ -319,7 +326,7 @@ class EkoFaceRenderer(
 
     // ---------- hora ----------
     private val timeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false)
         setShadowLayer(6f, 0f, 2f, 0x33000000)
     }
     private val dateP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -328,11 +335,68 @@ class EkoFaceRenderer(
     }
     private val dateFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale("es", "ES"))
 
+    // ---------- hora y fecha de plastilina (letras de Aitor) ----------
+    private val clayG = HashMap<Char, Bitmap>().apply {
+        for (ch in "0123456789ABCDEFGIJLMNOPRSTUVY") put(ch, art("clay/$ch.webp"))
+        put(':', art("clay/colon.webp"))
+    }
+    // sombras suaves ya calculadas (en el lienzo de la esfera las sombras de imágenes no van)
+    private val clayS = HashMap<Char, Pair<Bitmap, IntArray>>().apply {
+        val bp = Paint().apply { maskFilter = android.graphics.BlurMaskFilter(9f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
+        for ((ch, b) in clayG) { val off = IntArray(2); put(ch, b.extractAlpha(bp, off) to off) }
+    }
+    private val clayP = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val clayShadowP = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = 0x73281E3C }
+    private fun tintOf(r: Float, g: Float, b: Float) = android.graphics.ColorMatrixColorFilter(floatArrayOf(r, 0f, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, 0f, b, 0f, 0f, 0f, 0f, 0f, 1f, 0f))
+    private val peach = tintOf(.98f, .63f, .56f)          // rosa melocotón de las mejillas
+    private val peachLight = tintOf(1f, .8f, .74f)        // más claro para que se lea sobre el gorro rojo
+    private val days = arrayOf("LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM")
+    private val months = arrayOf("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
+    private fun clayH(ch: Char, h: Float) = when { ch == ':' -> h * .62f; ch.isLetter() -> h * .85f; else -> h }
+    private fun clayW(ch: Char, h: Float): Float { val b = clayG[ch] ?: return h * .6f; return b.width * clayH(ch, h) / b.height }
+    /** Escribe un texto con las letras de plastilina, centrado en x, con la parte de arriba en top. [tint] = índices a colorear. */
+    private fun drawClay(c: Canvas, text: String, top: Float, h: Float, alpha: Float, tint: IntRange? = null, tintF: android.graphics.ColorFilter? = null) {
+        val gap = h * .03f; val space = h * .3f
+        var wsum = 0f; for (ch in text) wsum += if (ch == ' ') space else clayW(ch, h) + gap
+        var x = X(233f) - wsum / 2
+        clayP.alpha = (alpha * 255).toInt(); clayShadowP.alpha = (alpha * 115).toInt()
+        for ((i, ch) in text.withIndex()) {
+            if (ch == ' ') { x += space; continue }
+            val b = clayG[ch]
+            val gh = clayH(ch, h); val gw = clayW(ch, h); val y = top + (h - gh) / 2
+            if (b == null) {   // letra que aún no tengo en plastilina: la escribo normal
+                dateP.textSize = gh * 1.15f; dateP.color = 0xFFF5EDE4.toInt(); dateP.alpha = clayP.alpha
+                dateP.textAlign = Paint.Align.LEFT; c.drawText(ch.toString(), x, y + gh, dateP); dateP.textAlign = Paint.Align.CENTER
+            } else {
+                val sc = gh / b.height
+                clayS[ch]?.let { (sb, off) -> dst.set(x + off[0] * sc, y + off[1] * sc + X(3f), x + (off[0] + sb.width) * sc, y + (off[1] + sb.height) * sc + X(3f)); c.drawBitmap(sb, null, dst, clayShadowP) }
+                clayP.colorFilter = if (tint != null && i in tint) tintF else null
+                dst.set(x, y, x + gw, y + gh); c.drawBitmap(b, null, dst, clayP)
+                clayP.colorFilter = null
+            }
+            x += gw + gap
+        }
+    }
+
     private fun drawTime(c: Canvas, z: ZonedDateTime, ambient: Boolean, center: Float) {
         val tt = String.format(Locale.US, "%02d:%02d", z.hour, z.minute)
         val big = 1f - farT
+        if (!ambient) {
+            val h = X(54f + 28f * big)
+            val top = X(40f + 10f * big + 122f * center)
+            drawClay(c, tt, top, h, 1f)
+            if (big > .05f) {
+                val d = String.format(Locale.US, "%s %d %s", days[z.dayOfWeek.value - 1], z.dayOfMonth, months[z.monthValue - 1])
+                val xmas = monthNow == 12 || (monthNow == 1 && dayNow <= 6)
+                drawClay(c, d, top + h + X(12f), X(32f), big, 4 until 4 + z.dayOfMonth.toString().length, if (xmas) peachLight else peach)
+            }
+            return
+        }
         timeP.textSize = X(62f + 42f * big)
         timeP.color = if (ambient) 0xFFC8C8CD.toInt() else Color.WHITE
+        // sombra suave para que se lea aunque pase por encima del gorro o de la cabeza
+        if (ambient) { timeP.clearShadowLayer(); dateP.clearShadowLayer() }
+        else { timeP.setShadowLayer(X(6f), 0f, X(3f), 0x8C281E3C.toInt()); dateP.setShadowLayer(X(4f), 0f, X(2f), 0xA0281E3C.toInt()) }
         c.drawText(tt, X(233f), X(81f + 31f * big + (268f - 112f) * center), timeP)
         if (big > .05f) {
             dateP.textSize = X(22f); dateP.alpha = (big * 255).toInt()
@@ -363,7 +427,22 @@ class EkoFaceRenderer(
     private val eyeClosed = Path().apply { moveTo(-7f, 0f); quadTo(0f, 5f, 7f, 0f) }
     private val eyeHalf = Path().apply { moveTo(-6.8f, -.6f); arcTo(-6.8f, -7.4f, 6.8f, 6.2f, 180f, -180f, false); close() }
     private val handPaint = clay(-14f, -34f, 28f, 68f)
-    private val bBand = art("hp-band.webp"); private val bNote = art("fx-note.webp")
+    private val bNote = art("fx-note.webp")
+    private val bSanta = art("hat-santa.webp"); private val bPumpkin = art("hat-pumpkin.webp"); private val bParty = art("hat-party.webp")
+    private val bNightcap = art("nightcap.webp"); private val bGlasses = art("glasses.webp")
+    private val birthday get() = monthNow == 1 && dayNow == 24
+    /** Gorro del día: dormido → gorro de dormir; si no, el de la fecha (cumple, Navidad, Halloween). */
+    private fun hatFor(dozing: Boolean): Bitmap? = when {
+        dozing -> bNightcap
+        birthday -> bParty
+        monthNow == 12 || (monthNow == 1 && dayNow <= 6) -> bSanta
+        (monthNow == 10 && dayNow >= 25) || (monthNow == 11 && dayNow == 1) -> bPumpkin
+        else -> null
+    }
+    // confeti del cumpleaños: x, y, velocidad, giro, color
+    private val confCols = intArrayOf(0xFFF2907E.toInt(), 0xFFFFD25A.toInt(), 0xFF78BEF0.toInt(), 0xFF96D796.toInt(), 0xFFC896E6.toInt())
+    private val confetti = List(32) { floatArrayOf(Random.nextFloat() * 466f, Random.nextFloat() * 466f, 40f + Random.nextFloat() * 50f, Random.nextFloat() * 6f, Random.nextInt(5).toFloat()) }
+    private val confP = Paint(Paint.ANTI_ALIAS_FLAG)
     private val puff = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F6FA.toInt() }
     private val drop = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x70DCEAF6; strokeCap = Paint.Cap.ROUND }
     private val dropHl = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt() }
@@ -382,7 +461,7 @@ class EkoFaceRenderer(
         var eyes = when (mood) { Needs.Mood.CONTENTO -> if (sin(t * .5f) > .3f) 'h' else 'o'; else -> 'o' }
         if (morning && !arms) eyes = 'm'
         if (dozing) eyes = 'c'
-        if ((t - hello < 1.2f || t - squishAt < .7f || t < cheerUntil) && !dozing) eyes = 'h'
+        if ((t - hello < 1.2f || t - squishAt < .7f || t < cheerUntil || t - eatAt in .5f..3.4f || t - petAt in 0f..3.4f) && !dozing) eyes = 'h'
         if (t - sneezeAt in 0f..0.5f) eyes = 'c'
         if (eyes == 'o' && t > nextBlink) { if (t > nextBlink + .13f) nextBlink = t + 2.5f + Random.nextFloat() * 3f else eyes = 'c' }
         if (t > nextLook) {
@@ -401,6 +480,8 @@ class EkoFaceRenderer(
         val helloUp = if (ht in 0f..1.3f) -abs(sin(ht * PI.toFloat() * 2.2f)) * 24f * (1f - ht / 1.3f) else 0f
         c.save()
         c.translate(cx, eyesY + X(breath + helloUp) - 20f * k)
+        val pp = t - petAt
+        if (pp in 0f..3.2f) c.rotate(sin(pp * 6f) * 7f * (1f - pp / 3.2f), 0f, 130f * k)   // se balancea a gusto con los mimos
         // tocarle la frente: se aplasta como si fuera blandito
         val sq = if (t - squishAt in 0f..0.6f) 1f - sin((t - squishAt) / .6f * PI.toFloat()) * .12f else 1f
         c.scale(k * (1f + (1f - sq) * .6f), k * sq, 0f, 20f * k)
@@ -416,14 +497,15 @@ class EkoFaceRenderer(
             val talking = (askNeed != null && t < askUntil) || chatting
             var aL = if (askNeed == Need.HAMBRE) -28f else 14f
             var aR = if (askNeed == Need.HAMBRE) 28f else -14f
-            if (thanks) { aL = 80f + sin(t * 9f) * 18f; aR = -80f - sin(t * 9f) * 18f }
+            if (t - eatAt in 0f..3f) { aL = -48f + sin(t * 8f) * 3f; aR = 48f - sin(t * 8f) * 3f }   // sujeta la galleta
+            else if (pp in 0f..3.2f) { aL = 60f + sin(t * 6f) * 10f; aR = -60f - sin(t * 6f) * 10f }   // abrazadito
+            else if (thanks) { aL = 80f + sin(t * 9f) * 18f; aR = -80f - sin(t * 9f) * 18f }
             else if (talking && askNeed != Need.HAMBRE) { aL += sin(t * 5f) * 14f; aR -= sin(t * 5f + 1.3f) * 14f }
             else { aL += sin(t * 1.4f) * 4f; aR -= sin(t * 1.4f) * 4f }
             c.save(); c.rotate(12f + aL, -52f, 62f); c.drawOval(-74f, 58f, -46f, 126f, armL); c.restore()
             c.save(); c.rotate(-12f + aR, 52f, 62f); c.drawOval(46f, 58f, 74f, 126f, armR); c.restore()
             c.drawRoundRect(-52f, 40f, 52f, 146f, 46f, 46f, bodyPaint)
         }
-        if (walkingYou) { dst.set(-134.3f, -126f, 134.5f, -14f); c.drawBitmap(bBand, null, dst, img) }    // los cascos de pasear
         c.drawPath(headPath, headPaint)
         c.drawOval(-76f, -81f, -8f, -55f, hl)
         for (side in listOf(-1f, 1f)) {
@@ -437,6 +519,16 @@ class EkoFaceRenderer(
             }
             c.restore()
         }
+        // a veces, porque le apetece, se pone las gafas
+        if (t < glassesUntil && !dozing) { dst.set(-62f, -5f, 62f, 44.6f); c.drawBitmap(bGlasses, null, dst, img) }
+        // gorro (mismas medidas que en la app, siempre bien encajado en la cabeza)
+        when (val hat = hatFor(dozing)) {
+            null -> {}
+            bParty -> { c.save(); c.translate(36f, -86f); c.rotate(18f); dst.set(-50f, -127f, 50f, 0f); c.drawBitmap(hat, null, dst, img); c.restore() }
+            bNightcap -> { dst.set(-104f, -216f, 168f, -21f); c.drawBitmap(hat, null, dst, img) }
+            bPumpkin -> { dst.set(-107f, -211f, 107f, -30f); c.drawBitmap(hat, null, dst, img) }
+            else -> { dst.set(-104f, -207f, 164f, -28f); c.drawBitmap(hat, null, dst, img) }
+        }
         if (!arms) {
             val yp = t - yawnAt
             if (yp in 0f..1.6f) { val o = sin(yp / 1.6f * PI.toFloat()); c.drawOval(-6f, 40f - 8f * o, 6f, 40f + 8f * o, ink) }
@@ -449,9 +541,61 @@ class EkoFaceRenderer(
                 mood == Needs.Mood.TRISTE -> mFrown
                 else -> mSmile
             }
-            if (talking && sin(t * 14f) > .2f) c.drawOval(-5f, 36f, 5f, 46f, ink) else c.drawPath(p, mouthLine)
+            val ep = t - eatAt
+            if (ep in .4f..3f) { val o = .3f + .7f * abs(sin(ep * 9f)); c.drawOval(-6f, 41f - 6f * o, 6f, 41f + 6f * o, ink) }   // mastica
+            else if (talking && sin(t * 14f) > .2f) c.drawOval(-5f, 36f, 5f, 46f, ink) else c.drawPath(p, mouthLine)
+            if (pp in 0f..3.4f) for (side in listOf(-1f, 1f)) { c.save(); c.translate(32f * side, 20f); c.drawOval(12f * side - 16f, 8f, 12f * side + 16f, 26f, if (side < 0) blushL else blushR); c.restore() }
         }
         c.restore()
+    }
+
+    // ---------- galleta y mimos ----------
+    private val crumbP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFC08A55.toInt() }
+    private val biteClip = Path()
+    private fun drawTreats(c: Canvas, t: Float, eyesY: Float, k: Float) {
+        val mx = X(233f); val my = eyesY + 20f * k            // boca (en unidades de Eko la boca está 20 por debajo de los ojos)
+        val ep = t - eatAt
+        if (ep in 0f..3f) {
+            // vuela del botón a sus manos y le da tres mordiscos
+            val fly = (ep / .5f).coerceIn(0f, 1f); val e = 1f - (1f - fly) * (1f - fly)
+            val cx = X(150f) + (mx - X(150f)) * e; val cy = X(418f) + (my + 34f * k - X(418f)) * e - sin(fly * PI.toFloat()) * X(40f)
+            val sz = X(58f) - X(10f) * e
+            val bites = ((ep - .8f) / .7f).toInt().let { if (ep < .8f) 0 else it + 1 }.coerceAtMost(4)
+            if (bites < 4) {
+                c.save()
+                biteClip.reset()
+                for (b in 0 until bites) biteClip.addCircle(cx + (b - 1) * sz * .32f, cy - sz * .5f, sz * (.24f + b * .03f), Path.Direction.CW)
+                if (bites >= 3) biteClip.addCircle(cx, cy - sz * .15f, sz * .42f, Path.Direction.CW)
+                if (bites > 0) c.clipOutPath(biteClip)
+                dst.set(cx - sz / 2, cy - sz / 2, cx + sz / 2, cy + sz / 2); c.drawBitmap(bCookie, null, dst, img)
+                c.restore()
+            }
+            // migas que caen en cada mordisco
+            for (b in 0 until bites.coerceAtMost(3)) {
+                val bt = ep - (.8f + b * .7f); if (bt !in 0f..1f) continue
+                crumbP.alpha = ((1f - bt) * 255).toInt()
+                for (j in 0..4) {
+                    val vx = (j - 2) * X(14f) + (b - 1) * X(6f)
+                    c.drawCircle(cx + vx * bt, cy - sz * .4f + X(60f) * bt + X(120f) * bt * bt, X(2.6f + (j % 2)), crumbP)
+                }
+            }
+            crumbP.alpha = 255
+        }
+        val pp = t - petAt
+        if (pp in 0f..3.4f) {
+            // corazones que salen flotando alrededor de la cabeza
+            val headTop = eyesY - 104f * k
+            for (i in 0..7) {
+                val hp = (pp - i * .28f) / 1.6f; if (hp !in 0f..1f) continue
+                val side = if (i % 2 == 0) -1f else 1f
+                val hx = mx + side * (X(70f) + (i % 3) * X(18f)) + sin(hp * 7f + i) * X(10f)
+                val hy = headTop + X(60f) - hp * X(130f)
+                val hs = X(22f + (i % 3) * 6f) * (if (hp < .2f) hp / .2f else 1f)
+                img.alpha = ((1f - hp) * 255).toInt()
+                dst.set(hx - hs / 2, hy - hs / 2, hx + hs / 2, hy + hs / 2); c.drawBitmap(bHeart, null, dst, img)
+            }
+            img.alpha = 255
+        }
     }
 
     // ---------- bocadillo y botones ----------
@@ -509,8 +653,8 @@ class EkoFaceRenderer(
         if (chilly && !hidden && !far && t > nextSneeze) { sneezeAt = t; nextSneeze = t + 90f + Random.nextFloat() * 120f }
         hideT += ((if (hidden) 1f else 0f) - hideT) * min(1f, dt * (if (hidden) 2.2f else 3.2f))
 
+        monthNow = zonedDateTime.monthValue; dayNow = zonedDateTime.dayOfMonth
         if (ambient) canvas.drawColor(Color.BLACK) else drawSky(canvas, dt, t, zonedDateTime)
-        drawTime(canvas, zonedDateTime, ambient, hideT * (1f - farT))
 
         // de cerca (cabeza grande, ojos y mejillas) → lejos (de cintura para arriba, más pequeño)
         val k = X(.574f * (2.7f + (2.0f - 2.7f) * farT))
@@ -545,6 +689,17 @@ class EkoFaceRenderer(
             canvas.drawCircle(X(d[0] - 1f), X(d[1] - 2f), X(1.4f), dropHl)
         }
 
+        // cumpleaños: confeti cayendo por la pantalla
+        if (!ambient && birthday) for (p in confetti) {
+            p[1] += p[2] * dt; p[3] += dt * 3f; if (p[1] > 480f) { p[1] = -10f; p[0] = Random.nextFloat() * 466f }
+            confP.color = confCols[p[4].toInt()]
+            canvas.save(); canvas.translate(X(p[0] + sin(p[3]) * 10f), X(p[1])); canvas.rotate(p[3] * 57f)
+            canvas.drawRect(X(-6f), X(-3.5f) * abs(cos(p[3] * 1.7f)), X(6f), X(3.5f) * abs(cos(p[3] * 1.7f)), confP); canvas.restore()
+        }
+        if (!ambient) drawTreats(canvas, t, eyesY, k)
+        // la hora siempre por delante de Eko y sus gorros
+        drawTime(canvas, zonedDateTime, ambient, hideT * (1f - farT))
+
         if (!ambient && farT > .5f) {
             val a = ((farT - .5f) * 2f).coerceIn(0f, 1f)
             val line = when { t < sayUntil -> sayLine; askNeed != null -> askLine; else -> "¿Qué hacemos?" }
@@ -558,7 +713,7 @@ class EkoFaceRenderer(
                     dst.set(hx - hs / 2, hy - hs / 2, hx + hs / 2, hy + hs / 2); canvas.drawBitmap(bHeart, null, dst, img)
                 }
                 img.alpha = 255
-            } else if (!chatting) {
+            } else if (!chatting && t - eatAt > 3.4f && t - petAt > 3.4f) {
                 drawButton(canvas, left, 150f, 418f, 0xFFF0A35E.toInt(), a)
                 drawButton(canvas, bHeart, 316f, 418f, 0xFFF2907E.toInt(), a)
             }

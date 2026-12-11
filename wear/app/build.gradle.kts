@@ -59,7 +59,7 @@ val pcAssets = tasks.register<Copy>("pcAssets") {
     }
     from(rootProject.file("../src/art")) {
         include("scarf.webp", "cookie.webp", "ball.webp", "fx-heart.webp", "hp-band.webp", "hp-cupL.webp", "hp-cupR.webp", "fx-note.webp", "mug.webp", "book.webp", "popcorn.webp", "umbrella.webp", "nightcap.webp",
-            "hat-santa.webp", "hat-pumpkin.webp", "hat-party.webp")
+            "hat-santa.webp", "hat-pumpkin.webp", "hat-party.webp", "glasses.webp")
         into("art")
     }
     // la habitación de la casa (la misma del Eko del móvil)

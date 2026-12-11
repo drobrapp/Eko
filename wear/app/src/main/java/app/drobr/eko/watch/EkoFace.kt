@@ -123,7 +123,7 @@ class EkoFaceRenderer(
     private var giftItem: Treasures.T? = null; private var giftBmp: Bitmap? = null; private var giftPending = 0
     private var closeSay = ""; private var closeSayUntil = -9f
     private var galleryOpen = false; private var galleryPage = 0; private var galleryAt = -99f
-    private var playAt = -99f; private var crownOn = false; private var permAsked = false
+    private var wakeTapAt = -9f; private var playAt = -99f; private var crownOn = false; private var permAsked = false
     private val tBmps = HashMap<String, Bitmap>()
     private fun tBmp(t: Treasures.T) = tBmps.getOrPut(t.id) { art(t.art) }
     // lo que pasa en el reloj
@@ -293,7 +293,16 @@ class EkoFaceRenderer(
             if (hidden) { hidden = false; hello = now(); nextHide = now() + 30f + Random.nextFloat() * 30f; Buzz.tick(ctx); return }
             if (y < 200f) { galleryOpen = true; galleryPage = 0; galleryAt = now(); Buzz.tick(ctx); return }   // tocar la hora: tus tesoros
             if (y < 360f && !s.sleeping) { squishAt = now(); Voice.giggle(ctx); Buzz.tick(ctx); return }   // tocarle la frente: se aplasta y se ríe
-            if (s.sleeping) { sayLine = "Zzz…"; sayUntil = now() + 3f; return }
+            if (s.sleeping) {
+                // dormido: un toque y murmura; otro toque enseguida y se despierta
+                val t = now()
+                if (t - wakeTapAt < 3f) {
+                    s.sleeping = false; Needs.save(ctx, s); wakeTapAt = -9f
+                    hello = t + .6f; yawnAt = t; closeSay = Lines.wake(); closeSayUntil = t + 3.5f
+                    Voice.yawn(ctx); Buzz.tick(ctx)
+                } else { wakeTapAt = t; closeSay = "Zzz… (toca otra vez para despertarlo)"; closeSayUntil = t + 3f }
+                return
+            }
             far = true; askNeed = null; askUntil = now() + 20f        // tocar a Eko: se aleja y te atiende
             Buzz.tick(ctx); return
         }
@@ -1055,13 +1064,14 @@ class EkoFaceRenderer(
         val pages = (Treasures.all.size + 8) / 9
         val items = Treasures.all.drop(galleryPage * 9).take(9)
         for ((i, it) in items.withIndex()) {
-            val cx = 233f + (i % 3 - 1) * 104f; val cy = 172f + (i / 3) * 96f
-            c.drawRoundRect(X(cx - 44f), X(cy - 40f), X(cx + 44f), X(cy + 40f), X(22f), X(22f), cell)
-            if (it.id in owned) bmpAt(c, tBmp(it), cx, cy, 58f)
+            val cx = 233f + (i % 3 - 1) * 100f; val cy = 158f + (i / 3) * 92f
+            c.drawRoundRect(X(cx - 42f), X(cy - 38f), X(cx + 42f), X(cy + 38f), X(22f), X(22f), cell)
+            // cada tesoro cabe entero en su casilla (máx. 64 de ancho y 54 de alto), sea alto o apaisado
+            if (it.id in owned) { val tb = tBmp(it); bmpAt(c, tb, cx, cy, min(54f, 64f * tb.height / tb.width)) }
             else { galQ.textSize = X(30f); c.drawText("?", X(cx), X(cy + 11f), galQ) }
         }
         galT.textSize = X(14f)
-        c.drawText(if (galleryPage < pages - 1) "toca para ver más" else "toca para cerrar", X(233f), X(440f), galT)
+        c.drawText(if (galleryPage < pages - 1) "toca para ver más" else "toca para cerrar", X(233f), X(424f), galT)
     }
 
     /** Solo va a 30 fotogramas cuando Eko se mueve de verdad; en reposo, a 15 (igual de suave, gasta la mitad). */

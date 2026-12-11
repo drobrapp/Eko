@@ -142,7 +142,7 @@ class Pulse : BroadcastReceiver() {
     private fun notify(ctx: Context, n: Need, text: String) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channel(ctx)
-        val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java),
+        val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, PermActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val main = when (n) {
             Need.HAMBRE -> "Dar de comer"
@@ -165,7 +165,7 @@ class Pulse : BroadcastReceiver() {
     private fun notifyText(ctx: Context, text: String) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channel(ctx)
-        val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java),
+        val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, PermActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         NotificationManagerCompat.from(ctx).notify(NOTE_ID, NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_eko).setContentTitle("Eko").setContentText(text)

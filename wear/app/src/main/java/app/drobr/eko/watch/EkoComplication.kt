@@ -30,7 +30,7 @@ class EkoComplication : SuspendingComplicationDataSourceService() {
         }
     }
 
-    private fun tap(): PendingIntent = PendingIntent.getActivity(this, 5, Intent(this, MainActivity::class.java),
+    private fun tap(): PendingIntent = PendingIntent.getActivity(this, 5, Intent(this, PermActivity::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun build(type: ComplicationType, s: Needs.State): ComplicationData? {

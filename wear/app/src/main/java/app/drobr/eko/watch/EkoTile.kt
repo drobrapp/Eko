@@ -47,7 +47,7 @@ class EkoTile : TileService() {
         val st = Steps.read(this)
         val open = ModifiersBuilders.Clickable.Builder().setId("open").setOnClick(
             ActionBuilders.LaunchAction.Builder().setAndroidActivity(
-                ActionBuilders.AndroidActivity.Builder().setPackageName(packageName).setClassName(MainActivity::class.java.name).build()
+                ActionBuilders.AndroidActivity.Builder().setPackageName(packageName).setClassName(PermActivity::class.java.name).build()
             ).build()
         ).build()
         val col = LayoutElementBuilders.Column.Builder()

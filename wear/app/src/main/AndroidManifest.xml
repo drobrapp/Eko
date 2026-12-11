@@ -17,16 +17,13 @@
 
         <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
 
+        <!-- Sin app: Eko vive en la esfera. Esta pantallita invisible solo pide los permisos. -->
         <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:taskAffinity="">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:name=".PermActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service android:name=".EkoFace" android:exported="true"
             android:label="Eko"

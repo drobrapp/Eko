@@ -118,6 +118,14 @@ class EkoFaceRenderer(
     private var hipAt = -99f; private var nextHip = 200f + Random.nextFloat() * 200f
     private var stepsSeen = -1; private var stepsChangedMs = System.currentTimeMillis(); private var lastNudgeMs = 0L
     private var snowy = false
+    // regalos: 0 nada, 1 esperando a que lo abras, 2 abierto (se ve el tesoro)
+    private var giftPhase = 0; private var giftAt = -99f; private var openAt = -99f; private var giftT = 0f
+    private var giftItem: Treasures.T? = null; private var giftBmp: Bitmap? = null; private var giftPending = 0
+    private var closeSay = ""; private var closeSayUntil = -9f
+    private var galleryOpen = false; private var galleryPage = 0; private var galleryAt = -99f
+    private var playAt = -99f; private var crownOn = false; private var permAsked = false
+    private val tBmps = HashMap<String, Bitmap>()
+    private fun tBmp(t: Treasures.T) = tBmps.getOrPut(t.id) { art(t.art) }
     // lo que pasa en el reloj
     private var charging = false; private var lastCheck = -99f
     private var walkingYou = false; private var cheerUntil = 0f
@@ -152,6 +160,8 @@ class EkoFaceRenderer(
         if (Steps.takeCelebration(ctx)) { celebrate(); return }
         if (away > 3_600_000L && !s.sleeping && !far) { far = true; askNeed = null; sayLine = "¡Has vuelto!"; sayUntil = t + 3.5f; cheerUntil = t + 2f }
         tiltStart()
+        crownOn = "corona" in Treasures.owned(ctx) && Random.nextFloat() < .25f   // si tiene la corona, a veces se la pone
+        if (giftPending > 0) return   // hay regalo esperando: que sea lo primero que veas
         // llevas mucho rato sin moverte (de día): te propone un paseo
         if (!far && !s.sleeping && hourNow in 10f..21f && nowMs - stepsChangedMs > 75 * 60_000L && nowMs - lastNudgeMs > 2 * 3_600_000L) {
             lastNudgeMs = nowMs; far = true; askNeed = null
@@ -255,6 +265,16 @@ class EkoFaceRenderer(
         if (tapType != TapType.UP) return
         val x = tapEvent.xPos / u; val y = tapEvent.yPos / u
         Quiet.interactUntil = System.currentTimeMillis() + 15_000L
+        // sin permisos todavía: abre la pantallita que los pide (una vez por encendido de la esfera)
+        if (!permAsked && PermActivity.wanted().any { ctx.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            permAsked = true; runCatching { ctx.startActivity(Intent(ctx, PermActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return
+        }
+        if (galleryOpen) {   // galería: cada toque pasa de página; tras la última, se cierra
+            galleryPage++; galleryAt = now(); if (galleryPage >= (Treasures.all.size + 8) / 9) galleryOpen = false
+            Buzz.tick(ctx); return
+        }
+        if (giftPhase == 1) { if (now() - giftAt > .6f) openGift(); return }
+        if (giftPhase == 2) { if (now() - openAt > .9f) giftDone(); return }
         if (doing != 0) { if (now() < noticeAt) noticeAt = now(); return }   // estaba a sus cosas: te ve y te saluda
         if (!far && !hidden && y >= 200f && !s.sleeping) {
             val t = now()
@@ -271,7 +291,7 @@ class EkoFaceRenderer(
         }
         if (!far) {
             if (hidden) { hidden = false; hello = now(); nextHide = now() + 30f + Random.nextFloat() * 30f; Buzz.tick(ctx); return }
-            if (y < 200f) { openApp(false); return }          // tocar la hora: abre la app
+            if (y < 200f) { galleryOpen = true; galleryPage = 0; galleryAt = now(); Buzz.tick(ctx); return }   // tocar la hora: tus tesoros
             if (y < 360f && !s.sleeping) { squishAt = now(); Voice.giggle(ctx); Buzz.tick(ctx); return }   // tocarle la frente: se aplasta y se ríe
             if (s.sleeping) { sayLine = "Zzz…"; sayUntil = now() + 3f; return }
             far = true; askNeed = null; askUntil = now() + 20f        // tocar a Eko: se aleja y te atiende
@@ -280,10 +300,9 @@ class EkoFaceRenderer(
         // lejos: botones a los lados y Eko en el centro
         when {
             chatting -> back()                                        // charlando: un toque y vuelve a asomarse
-            hypot(x - 150f, y - 418f) < 42f -> act(askNeed ?: Need.HAMBRE)
-            hypot(x - 316f, y - 418f) < 42f -> act(Need.CARINO)
-            y > 200f && abs(x - 233f) < 120f -> openApp(false)    // tocar a Eko lejos: abre la app
-            y < 120f -> openApp(false)
+            menuPos.any { hypot(x - it.second[0], y - it.second[1]) < 40f } ->
+                act(menuPos.first { hypot(x - it.second[0], y - it.second[1]) < 40f }.first)
+            y > 200f && abs(x - 233f) < 120f -> back()                // tocar a Eko lejos: vuelve a asomarse
             else -> back()
         }
     }
@@ -294,20 +313,17 @@ class EkoFaceRenderer(
             Need.HAMBRE -> { s = Needs.give(ctx, Need.HAMBRE, 30f); Memory.record(ctx, "fed"); Voice.nom(ctx) }
             Need.CARINO -> { s = Needs.give(ctx, Need.CARINO, 15f); Memory.record(ctx, "pet"); Voice.giggle(ctx) }
             Need.SUENO -> { s = Needs.give(ctx, Need.SUENO, 0f); Voice.yawn(ctx) }
-            Need.JUEGO -> { openApp(false); return }
+            Need.JUEGO -> { s = Needs.give(ctx, Need.JUEGO, 25f); Memory.record(ctx, "play"); Voice.giggle(ctx); playAt = now() }
         }
         Buzz.thanks(ctx)
         val t = now()
         when (n) { Need.HAMBRE -> eatAt = t; Need.CARINO -> petAt = t; else -> {} }
-        val dur = if (n == Need.HAMBRE || n == Need.CARINO) 4.2f else 3.5f
+        val dur = if (n == Need.HAMBRE || n == Need.CARINO || n == Need.JUEGO) 4.2f else 3.5f
         sayLine = if (n == Need.HAMBRE) "Ñam, ñam…" else Lines.thanks(n); sayUntil = t + dur
         askNeed = null; askUntil = t + dur
         EkoTile.refresh(ctx)
     }
 
-    private fun openApp(listen: Boolean) {
-        ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("listen", listen))
-    }
 
     // ---------- cielo (como en el valle: el sol recorre el cielo y las nubes pasan) ----------
     private val SUNRISE = floatArrayOf(8.4f, 8f, 7.4f, 7.7f, 7f, 6.8f, 7f, 7.5f, 7.9f, 8.3f, 7.8f, 8.2f)
@@ -590,6 +606,7 @@ class EkoFaceRenderer(
         birthday -> bParty
         monthNow == 12 || (monthNow == 1 && dayNow <= 6) -> bSanta
         (monthNow == 10 && dayNow >= 25) || (monthNow == 11 && dayNow == 1) -> bPumpkin
+        crownOn -> bCrown
         else -> null
     }
     // confeti del cumpleaños: x, y, velocidad, giro, color
@@ -614,7 +631,7 @@ class EkoFaceRenderer(
         var eyes = when (mood) { Needs.Mood.CONTENTO -> if (sin(t * .5f) > .3f) 'h' else 'o'; else -> 'o' }
         if (morning && !arms) eyes = 'm'
         if (dozing) eyes = 'c'
-        if ((t - hello < 1.2f || t - squishAt < .7f || t < cheerUntil || t - eatAt in .5f..3.4f || t - petAt in 0f..3.4f) && !dozing) eyes = 'h'
+        if ((t - hello < 1.2f || t - squishAt < .7f || t < cheerUntil || t - eatAt in .5f..3.4f || t - petAt in 0f..3.4f || t - playAt in 0f..4f) && !dozing) eyes = 'h'
         if (t - sneezeAt in 0f..0.5f) eyes = 'c'
         val dp = doing != 0 && t < noticeAt                                  // está a sus cosas (aún no te ha visto)
         if (dp) eyes = when (doing) { 1 -> 'h'; 6 -> 'c'; else -> 'o' }
@@ -667,7 +684,8 @@ class EkoFaceRenderer(
             val talking = (askNeed != null && t < askUntil) || chatting
             var aL = if (askNeed == Need.HAMBRE) -28f else 14f
             var aR = if (askNeed == Need.HAMBRE) 28f else -14f
-            if (dp) when (doing) {
+            if (t - playAt in 0f..4f) { aL = 70f + sin(t * 9f) * 12f; aR = -70f - sin(t * 9f + 1f) * 12f }   // jugando a la pelota contigo
+            else if (dp) when (doing) {
                 1 -> { aL = 14f + sin(t * 1.4f) * 3f; aR = -40f }                                  // taza en la mano
                 2, 3 -> { aL = -30f; aR = 30f }                                                    // libro o palomitas delante
                 4 -> { aL = 70f + sin(t * 9f) * 12f; aR = -70f - sin(t * 9f + 1f) * 12f }           // jugando con la pelota
@@ -718,11 +736,13 @@ class EkoFaceRenderer(
             bParty -> { c.save(); c.translate(36f, -86f); c.rotate(18f); dst.set(-50f, -127f, 50f, 0f); c.drawBitmap(hat, null, dst, img); c.restore() }
             bNightcap -> { dst.set(-104f, -216f, 168f, -21f); c.drawBitmap(hat, null, dst, img) }
             bPumpkin -> { dst.set(-107f, -211f, 107f, -30f); c.drawBitmap(hat, null, dst, img) }
+            bCrown -> { c.save(); c.translate(4f, -86f); c.rotate(7f); dst.set(-86f, -117f, 86f, 3f); c.drawBitmap(hat, null, dst, img); c.restore() }
             else -> { dst.set(-104f, -207f, 164f, -28f); c.drawBitmap(hat, null, dst, img) }
         }
-        if (doing == 4) {
+        val playing = t - playAt in 0f..4f
+        if (doing == 4 || playing) {
             // la pelota: bota sobre la cabeza y, cuando te ve, se le cae
-            val by = if (dp) -150f - abs(sin(t * 4.5f)) * 70f else -150f + (t - noticeAt) * (t - noticeAt) * 900f
+            val by = if (dp || playing) -150f - abs(sin(t * 4.5f)) * 70f else -150f + (t - noticeAt) * (t - noticeAt) * 900f
             if (by < 400f) { dst.set(-22f + sin(t * 2.2f) * 10f, by - 22f, 22f + sin(t * 2.2f) * 10f, by + 22f); c.drawBitmap(bBall, null, dst, img) }
         }
         if (!arms) {
@@ -812,9 +832,12 @@ class EkoFaceRenderer(
     private val iconShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(0f, 0f, 1f, intArrayOf(0x55382818, 0x00382818), null, Shader.TileMode.CLAMP)
     }
-    private fun drawButton(c: Canvas, b: Bitmap, x: Float, y: Float, col: Int, a: Float) {
-        val bob = sin(now() * 3f + x) * 2f
-        val s = X(58f); val hh = s * b.height / b.width
+    private val menuPos = listOf(Need.HAMBRE to floatArrayOf(84f, 318f), Need.SUENO to floatArrayOf(382f, 318f),
+        Need.JUEGO to floatArrayOf(126f, 412f), Need.CARINO to floatArrayOf(340f, 412f))
+    private fun menuIcon(n: Need) = when (n) { Need.HAMBRE -> bCookie; Need.JUEGO -> bBall; Need.SUENO -> bZ; Need.CARINO -> bHeart }
+    private fun drawButton(c: Canvas, b: Bitmap, x: Float, y: Float, col: Int, a: Float, wants: Boolean = false) {
+        val bob = if (wants) -abs(sin(now() * 5f)) * 10f else sin(now() * 3f + x) * 2f
+        val s = X(if (wants) 62f else 54f); val hh = s * b.height / b.width
         c.save(); c.translate(0f, X(bob))
         img.alpha = (a * 255).toInt(); dst.set(X(x) - s / 2, X(y) - hh / 2, X(x) + s / 2, X(y) + hh / 2); c.drawBitmap(b, null, dst, img); img.alpha = 255
         c.restore()
@@ -850,24 +873,30 @@ class EkoFaceRenderer(
             val lv = b?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1; val sc = b?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
             if (lv >= 0 && sc > 0) battPct = lv * 100 / sc
             stepsToday = runCatching { Steps.read(ctx).today }.getOrDefault(stepsToday)
+            runCatching { val st = Steps.read(ctx); Treasures.check(ctx, st.today, st.goal, st.streak); giftPending = Treasures.pending(ctx).size }
             if (stepsToday != stepsSeen) { if (stepsSeen >= 0 && stepsToday > stepsSeen) stepsChangedMs = System.currentTimeMillis(); stepsSeen = stepsToday }
         }
         // a veces se esconde y la hora se queda sola en el centro; al rato vuelve a asomarse
         if (ambient || far || doing != 0 || walkingYou || charging) hidden = false
-        if (!ambient && !far && doing == 0 && !hidden && t > nextHip) { hipAt = t; nextHip = t + 240f + Random.nextFloat() * 300f }
-        else if (!hidden && t > nextHide && t - hello > 5f) { hidden = true; showAt = t + 8f + Random.nextFloat() * 16f }
+        else if (!hidden && giftPhase == 0 && t > nextHide && t - hello > 5f) { hidden = true; showAt = t + 8f + Random.nextFloat() * 16f }
         else if (hidden && t > showAt) { hidden = false; hello = t; nextHide = t + 30f + Random.nextFloat() * 40f }
-        if (!ambient && !far && doing == 0 && !hidden && t > nextChat && t - hello > 3f) { if (Random.nextFloat() < .55f) chat(); nextChat = t + 40f + Random.nextFloat() * 50f }
+        if (!ambient && !far && doing == 0 && !hidden && giftPhase == 0 && t > nextHip) { hipAt = t; nextHip = t + 240f + Random.nextFloat() * 300f }
+        if (!ambient && !far && doing == 0 && !hidden && giftPhase == 0 && !galleryOpen && t > nextChat && t - hello > 3f) { if (Random.nextFloat() < .55f) chat(); nextChat = t + 40f + Random.nextFloat() * 50f }
         if (chilly && !hidden && !far && t > nextSneeze) { sneezeAt = t; nextSneeze = t + 90f + Random.nextFloat() * 120f }
         hideT += ((if (hidden) 1f else 0f) - hideT) * min(1f, dt * (if (hidden) 2.2f else 3.2f))
+        // regalo: si hay alguno esperando, Eko se agacha y aparece la caja
+        if (!ambient && giftPhase == 0 && giftPending > 0 && !far && doing == 0 && !galleryOpen && t > closeSayUntil) { giftPhase = 1; giftAt = t; hidden = false }
+        if (ambient && galleryOpen) galleryOpen = false
+        if (galleryOpen && t - galleryAt > 20f) galleryOpen = false
+        giftT += ((if (giftPhase != 0) 1f else 0f) - giftT) * min(1f, dt * (if (giftPhase != 0) 4f else 3f))
 
         monthNow = zonedDateTime.monthValue; dayNow = zonedDateTime.dayOfMonth
         if (ambient) canvas.drawColor(Color.BLACK) else drawSky(canvas, dt, t, zonedDateTime)
 
         // de cerca (cabeza grande, ojos y mejillas) → lejos (de cintura para arriba, más pequeño)
         val k = X(.574f * (2.7f + (2.0f - 2.7f) * farT))
-        val eyesY = X(424f + (345f - 424f) * farT + 250f * hideT)
-        if (hideT < .98f) drawEko(canvas, X(233f), eyesY, k, t, ambient, farT > .3f)
+        val eyesY = X(424f + (345f - 424f) * farT + 250f * max(hideT, giftT))
+        if (max(hideT, giftT) < .98f) drawEko(canvas, X(233f), eyesY, k, t, ambient, farT > .3f)
 
         if (!ambient && farT < .3f && hideT < .3f) {
             // vaho cuando hace frío
@@ -916,7 +945,7 @@ class EkoFaceRenderer(
             canvas.save(); canvas.translate(X(p[0] + sin(p[3]) * 10f), X(p[1])); canvas.rotate(p[3] * 57f)
             canvas.drawRect(X(-6f), X(-3.5f) * abs(cos(p[3] * 1.7f)), X(6f), X(3.5f) * abs(cos(p[3] * 1.7f)), confP); canvas.restore()
         }
-        if (!ambient) { drawTreats(canvas, t, eyesY, k); pace(t) }
+        if (!ambient) { drawTreats(canvas, t, eyesY, k); drawGift(canvas, t); pace(t) }
         // la hora siempre por delante de Eko y sus gorros
         drawTime(canvas, zonedDateTime, ambient, hideT * (1f - farT))
 
@@ -926,7 +955,6 @@ class EkoFaceRenderer(
             val a = ((farT - .5f) * 2f).coerceIn(0f, 1f)
             val line = when { t < sayUntil -> sayLine; askNeed != null -> askLine; else -> "¿Qué hacemos?" }
             drawBubble(canvas, line, a)
-            val left = when (askNeed) { Need.JUEGO -> bBall; Need.SUENO -> bZ; else -> bCookie }
             if (t < cheerUntil) {
                 for (i in 0..3) {
                     val ph = (t * .7f + i * .25f) % 1f
@@ -935,18 +963,112 @@ class EkoFaceRenderer(
                     dst.set(hx - hs / 2, hy - hs / 2, hx + hs / 2, hy + hs / 2); canvas.drawBitmap(bHeart, null, dst, img)
                 }
                 img.alpha = 255
-            } else if (!chatting && t - eatAt > 3.4f && t - petAt > 3.4f) {
-                drawButton(canvas, left, 150f, 418f, 0xFFF0A35E.toInt(), a)
-                drawButton(canvas, bHeart, 316f, 418f, 0xFFF2907E.toInt(), a)
+            } else if (!chatting && t - eatAt > 3.4f && t - petAt > 3.4f && t - playAt > 4.2f) {
+                // las cuatro opciones alrededor de Eko; la que más necesita da saltitos
+                for ((n, pos) in menuPos) drawButton(canvas, menuIcon(n), pos[0], pos[1], 0, a, n == askNeed)
             }
         }
+        if (galleryOpen && !ambient) drawGallery(canvas)
+    }
+
+    // ---------- regalos y galería ----------
+    private val bParcel = art("parcel.webp"); private val bSpark = art("fx-spark.webp"); private val bCrown = art("hat-crown.webp")
+    private val glowP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFAF4.toInt() }
+    private val pillT = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF46322C.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    private val pillS = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFC8786A.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    private fun drawPill(c: Canvas, text: String, y: Float, size: Float, sub: String? = null) {
+        pillT.textSize = X(size); pillS.textSize = X(15f)
+        val w = max(pillT.measureText(text), if (sub != null) pillS.measureText(sub) else 0f) + X(36f)
+        val hh = X(size + 18f + (if (sub != null) 20f else 0f))
+        c.drawRoundRect(X(233f) - w / 2, X(y), X(233f) + w / 2, X(y) + hh, X(22f), X(22f), pillP)
+        c.drawText(text, X(233f), X(y) + X(size + 6f), pillT)
+        if (sub != null) c.drawText(sub, X(233f), X(y) + X(size + 26f), pillS)
+    }
+    private fun bmpAt(c: Canvas, b: Bitmap, cx: Float, cy: Float, h: Float, rot: Float = 0f, alpha: Int = 255) {
+        val w = h * b.width / b.height
+        c.save(); c.translate(X(cx), X(cy)); if (rot != 0f) c.rotate(rot)
+        img.alpha = alpha; dst.set(-X(w) / 2, -X(h) / 2, X(w) / 2, X(h) / 2); c.drawBitmap(b, null, dst, img); img.alpha = 255
+        c.restore()
+    }
+    private val sparks = arrayOf(floatArrayOf(118f, 300f, 34f, 0f), floatArrayOf(352f, 282f, 28f, 1.7f), floatArrayOf(362f, 372f, 22f, 3.1f), floatArrayOf(110f, 392f, 24f, 4.4f))
+    private fun drawSparks(c: Canvas, t: Float, a: Float) {
+        for (sp in sparks) {
+            val tw = .7f + .35f * sin(t * 3f + sp[3]); val fy = sin(t * 1.6f + sp[3]) * 9f
+            bmpAt(c, bSpark, sp[0], sp[1] + fy, sp[2] * tw, sin(t + sp[3]) * 15f, (a * 255 * (.6f + .4f * tw)).toInt().coerceIn(0, 255))
+        }
+    }
+    private fun drawGift(c: Canvas, t: Float) {
+        if (giftPhase == 1) {
+            // la caja flotando, entera dentro de la esfera, con estrellitas
+            val ap = ((t - giftAt - .35f) / .5f).coerceIn(0f, 1f)
+            val pop = if (ap < 1f) (1f - (1f - ap) * (1f - ap)) * (1f + .15f * sin(ap * PI.toFloat())) else 1f
+            if (ap > 0f) {
+                drawSparks(c, t, ap)
+                bmpAt(c, bParcel, 233f, 330f + sin(t * 2f) * 8f, 150f * pop, sin(t * 1.6f) * 5f)
+                drawPill(c, "¡Eko ha encontrado algo!", 198f, 18f)
+            }
+        } else if (giftPhase == 2) {
+            val op = t - openAt
+            if (op < .45f) {   // la caja tiembla, crece y se abre
+                val sh = sin(op * 60f) * 6f * (1f - op / .45f)
+                bmpAt(c, bParcel, 233f + sh, 330f, 150f * (1f + op * .6f), sh, ((1f - op / .45f) * 255).toInt())
+            }
+            if (op < 1.2f) for (i in 0..7) {   // estallido de estrellitas
+                val ang = i * PI.toFloat() / 4f; val d = op * 220f
+                bmpAt(c, bSpark, 233f + cos(ang) * d, 320f + sin(ang) * d, 26f, op * 200f, ((1f - op / 1.2f) * 255).toInt())
+            }
+            val it = giftItem; val b = giftBmp
+            if (op > .3f && it != null && b != null) {
+                val ap = ((op - .3f) / .5f).coerceIn(0f, 1f)
+                val pop = (1f - (1f - ap) * (1f - ap)) * (1f + .18f * sin(ap * PI.toFloat()))
+                glowP.shader = RadialGradient(X(233f), X(300f), X(120f), intArrayOf(0x99FFECAA.toInt(), 0x00FFECAA), null, Shader.TileMode.CLAMP)
+                c.drawCircle(X(233f), X(300f), X(120f), glowP)
+                drawSparks(c, t, ap)
+                bmpAt(c, b, 233f, 300f + sin(t * 2f) * 6f, 120f * pop)
+                if (ap > .6f) drawPill(c, it.name, 372f, 22f, "NUEVO · ${Treasures.owned(ctx).size} de ${Treasures.all.size}")
+            }
+        }
+        if (!far && giftPhase == 0 && t < closeSayUntil && !galleryOpen) drawPill(c, closeSay, 198f, 18f)
+    }
+    private fun openGift() {
+        val t = now()
+        val item = Treasures.open(ctx) ?: run { giftPhase = 0; giftPending = 0; return }
+        giftItem = item; giftBmp = tBmp(item); giftPending = Treasures.pending(ctx).size
+        giftPhase = 2; openAt = t; Buzz.joy(ctx); Voice.giggle(ctx)
+    }
+    private fun giftDone() {
+        val t = now(); val it = giftItem
+        giftPhase = 0; hello = t + .4f; nextHide = t + 40f
+        closeSay = listOf("¡${it?.name}! ¡Qué suerte!", "¡Lo guardo con mis tesoros!", "¡Mira lo que hemos encontrado!").random()
+        closeSayUntil = t + 4.5f
+        Voice.say(ctx, closeSay, Voice.Mood.HAPPY)
+    }
+    private val galBg = Paint(); private val cell = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFAF4.toInt() }
+    private val galT = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6E5046.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    private val galQ = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFCDBEB4.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false) }
+    private fun drawGallery(c: Canvas) {
+        galBg.shader = LinearGradient(0f, 0f, 0f, h, 0xFFF6EEE4.toInt(), 0xFFE8DACE.toInt(), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, galBg)
+        val owned = Treasures.owned(ctx).toSet()
+        galT.textSize = X(22f); c.drawText("Tesoros  ${owned.size}/${Treasures.all.size}", X(233f), X(96f), galT)
+        val pages = (Treasures.all.size + 8) / 9
+        val items = Treasures.all.drop(galleryPage * 9).take(9)
+        for ((i, it) in items.withIndex()) {
+            val cx = 233f + (i % 3 - 1) * 104f; val cy = 172f + (i / 3) * 96f
+            c.drawRoundRect(X(cx - 44f), X(cy - 40f), X(cx + 44f), X(cy + 40f), X(22f), X(22f), cell)
+            if (it.id in owned) bmpAt(c, tBmp(it), cx, cy, 58f)
+            else { galQ.textSize = X(30f); c.drawText("?", X(cx), X(cy + 11f), galQ) }
+        }
+        galT.textSize = X(14f)
+        c.drawText(if (galleryPage < pages - 1) "toca para ver más" else "toca para cerrar", X(233f), X(440f), galT)
     }
 
     /** Solo va a 30 fotogramas cuando Eko se mueve de verdad; en reposo, a 15 (igual de suave, gasta la mitad). */
     private fun pace(t: Float) {
         val busy = far || t - hello < 2f || t - squishAt < 1f || t < cheerUntil || t - eatAt < 3.6f || t - petAt < 3.6f ||
             t - sneezeAt < 1f || t - yawnAt in -.2f..1.8f || farT in .01f..0.99f || hideT in .01f..0.99f ||
-            walkingYou || rainy || snowy || birthday || doing != 0 || t < tiltUntil || t - hipAt < 4f || t < blushUntil || t < grumpyUntil
+            walkingYou || rainy || snowy || birthday || doing != 0 || t < tiltUntil || t - hipAt < 4f || t < blushUntil || t < grumpyUntil || giftPhase != 0 || giftT in .01f..0.99f || t - playAt < 4.2f
         val want = if (busy) 33L else 66L
         if (interactiveDrawModeUpdateDelayMillis != want) interactiveDrawModeUpdateDelayMillis = want
     }
@@ -955,6 +1077,8 @@ class EkoFaceRenderer(
 
     // Va al final a propósito: así, cuando empieza a escuchar la muñeca, todo lo de arriba ya está creado.
     init {
+        runCatching { Pulse.channel(ctx); Pulse.schedule(ctx) }   // sin app: la esfera programa los avisos de Eko
+        giftPending = runCatching { Treasures.pending(ctx).size }.getOrDefault(0)
         scope.launch { watchState.isVisible.collect { if (it == true) onVisible() } }
         // al levantar la muñeca (sale del modo siempre encendida): botecito de saludo, sin sonido ni texto
         scope.launch { watchState.isAmbient.collect { if (it == false) { onWake(); live.start() } else live.stop() } }

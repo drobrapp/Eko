@@ -946,7 +946,7 @@ class EkoView(ctx: Context) : View(ctx) {
         if (t < sayEnd && !menuOpen) drawSay(c, t)
         drawMenu(c, t)
         drawFade(c, t)
-        postInvalidateOnAnimation()
+        postInvalidateDelayed(33L)   // 30 fotogramas por segundo: igual de fluido en el reloj y gasta la mitad
     }
 
     // ---------- juego ----------

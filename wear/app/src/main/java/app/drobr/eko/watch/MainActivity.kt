@@ -14,8 +14,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         eko = EkoView(this)
         setContentView(eko)
-        // Mientras la app está abierta, la pantalla no se apaga ni pasa a modo reposo
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Mientras juegas con Eko la pantalla no se apaga; si lo dejas un minuto sin tocar, el reloj ya puede apagarla
+        awake()
         Pulse.channel(this)
         Pulse.schedule(this)
         val want = mutableListOf(Manifest.permission.ACTIVITY_RECOGNITION)
@@ -30,12 +30,21 @@ class MainActivity : Activity() {
         super.onResume()
         Quiet.foreground = true
         live.start()
+        awake()
         eko.greet()
         eko.requestFocus()
     }
 
+    private val sleepy = Runnable { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    private fun awake() {
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        eko.removeCallbacks(sleepy); eko.postDelayed(sleepy, 60_000L)
+    }
+    override fun onUserInteraction() { super.onUserInteraction(); awake() }
+
     override fun onPause() {
         super.onPause()
+        eko.removeCallbacks(sleepy); window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Quiet.foreground = false
         eko.stopListening()
         EkoTile.refresh(this); EkoComplication.refresh(this)

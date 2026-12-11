@@ -435,21 +435,35 @@ class EkoFaceRenderer(
         }
     }
 
+    private var textCache: Bitmap? = null; private var textKey = ""
+    private fun drawTimeLive(c: Canvas, z: ZonedDateTime, tt: String, big: Float, center: Float) {
+        val h = X(54f + 28f * big)
+        val top = X(40f + 10f * big + 122f * center)
+        drawClay(c, tt, top, h, 1f)
+        if (big > .05f) {
+            val d = String.format(Locale.US, "%s %d %s", days[z.dayOfWeek.value - 1], z.dayOfMonth, months[z.monthValue - 1])
+            val xmas = monthNow == 12 || (monthNow == 1 && dayNow <= 6)
+            drawClay(c, d, top + h + X(12f), X(32f), big, 4 until 4 + z.dayOfMonth.toString().length, if (xmas) peachLight else peach)
+            drawInfo(c, top + h + X(56f), X(24f), big)
+        }
+    }
+
     private fun drawTime(c: Canvas, z: ZonedDateTime, ambient: Boolean, center: Float) {
         val tt = String.format(Locale.US, "%02d:%02d", z.hour, z.minute)
         val big = 1f - farT
-        if (!ambient) {
-            val h = X(54f + 28f * big)
-            val top = X(40f + 10f * big + 122f * center)
-            drawClay(c, tt, top, h, 1f)
-            if (big > .05f) {
-                val d = String.format(Locale.US, "%s %d %s", days[z.dayOfWeek.value - 1], z.dayOfMonth, months[z.monthValue - 1])
-                val xmas = monthNow == 12 || (monthNow == 1 && dayNow <= 6)
-                drawClay(c, d, top + h + X(12f), X(32f), big, 4 until 4 + z.dayOfMonth.toString().length, if (xmas) peachLight else peach)
-                drawInfo(c, top + h + X(56f), X(24f), big)
+        if (!ambient && (farT < .001f || farT > .999f) && (center < .001f || center > .999f)) {
+            // en reposo: la hora, la fecha y la línea de info se pintan una vez en una imagen y se reutilizan
+            val key = "$tt|${z.dayOfYear}|$stepsToday|$battPct|${wxNow?.temp}|${wxNow?.sky}|${nightNow > .5f}|${farT > .5f}|${center > .5f}|$w"
+            if (key != textKey || textCache == null) {
+                val bm = textCache?.takeIf { it.width == w.toInt() && it.height == h.toInt() } ?: Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+                bm.eraseColor(Color.TRANSPARENT)
+                drawTimeLive(Canvas(bm), z, tt, if (farT > .5f) 0f else 1f, if (center > .5f) 1f else 0f)
+                textCache = bm; textKey = key
             }
+            c.drawBitmap(textCache!!, 0f, 0f, null)
             return
         }
+        if (!ambient) { drawTimeLive(c, z, tt, big, center); return }
         // siempre encendida: la misma hora de plastilina, apagadita y sin sombras
         run {
             val h = X(82f); val top = X(50f)
@@ -770,7 +784,7 @@ class EkoFaceRenderer(
             canvas.save(); canvas.translate(X(p[0] + sin(p[3]) * 10f), X(p[1])); canvas.rotate(p[3] * 57f)
             canvas.drawRect(X(-6f), X(-3.5f) * abs(cos(p[3] * 1.7f)), X(6f), X(3.5f) * abs(cos(p[3] * 1.7f)), confP); canvas.restore()
         }
-        if (!ambient) drawTreats(canvas, t, eyesY, k)
+        if (!ambient) { drawTreats(canvas, t, eyesY, k); pace(t) }
         // la hora siempre por delante de Eko y sus gorros
         drawTime(canvas, zonedDateTime, ambient, hideT * (1f - farT))
 
@@ -792,6 +806,15 @@ class EkoFaceRenderer(
                 drawButton(canvas, bHeart, 316f, 418f, 0xFFF2907E.toInt(), a)
             }
         }
+    }
+
+    /** Solo va a 30 fotogramas cuando Eko se mueve de verdad; en reposo, a 15 (igual de suave, gasta la mitad). */
+    private fun pace(t: Float) {
+        val busy = far || t - hello < 2f || t - squishAt < 1f || t < cheerUntil || t - eatAt < 3.6f || t - petAt < 3.6f ||
+            t - sneezeAt < 1f || t - yawnAt in -.2f..1.8f || farT in .01f..0.99f || hideT in .01f..0.99f ||
+            walkingYou || rainy || birthday
+        val want = if (busy) 33L else 66L
+        if (interactiveDrawModeUpdateDelayMillis != want) interactiveDrawModeUpdateDelayMillis = want
     }
 
     override fun renderHighlightLayer(canvas: Canvas, bounds: Rect, zonedDateTime: ZonedDateTime, sharedAssets: Assets) {}

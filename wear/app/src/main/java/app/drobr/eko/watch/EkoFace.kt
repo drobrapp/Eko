@@ -110,6 +110,7 @@ class EkoFaceRenderer(
     private var hourNow = 12f; private var riseNow = 8f; private var sunX = 233f
     private var monthNow = 1; private var dayNow = 1; private var glassesUntil = 0f
     private var rainy = false; private var chilly = false
+    private var wxNow: Weather.Now? = null; private var nightNow = 0f; private var stepsToday = 0; private var battPct = 100
     private val live = Steps.Live(ctx) { u -> if (u.hitNow && Steps.takeCelebration(ctx)) celebrate() }
 
     private fun onVisible() {
@@ -269,7 +270,7 @@ class EkoFaceRenderer(
             else -> 0f
         }.coerceIn(0f, 1f)
         val dusk = (1f - abs(night - .5f) * 2f).coerceIn(0f, 1f)
-        val wx = Weather.read(ctx)
+        val wx = Weather.read(ctx); wxNow = wx; nightNow = night
         rainy = wx.sky == Weather.Sky.RAIN || wx.sky == Weather.Sky.STORM
         chilly = wx.known && wx.temp < 9f
         val gloom = when (wx.sky) { Weather.Sky.OVERCAST, Weather.Sky.FOG -> .35f; Weather.Sky.RAIN, Weather.Sky.SNOW -> .5f; Weather.Sky.STORM -> .65f; else -> 0f }
@@ -338,7 +339,7 @@ class EkoFaceRenderer(
     // ---------- hora y fecha de plastilina (letras de Aitor) ----------
     private val clayG = HashMap<Char, Bitmap>().apply {
         for (ch in "0123456789ABCDEFGIJLMNOPRSTUVY") put(ch, art("clay/$ch.webp"))
-        put(':', art("clay/colon.webp"))
+        put(':', art("clay/colon.webp")); put('°', art("clay/deg.webp")); put('%', art("clay/pct.webp"))
     }
     // sombras suaves ya calculadas (en el lienzo de la esfera las sombras de imágenes no van)
     private val clayS = HashMap<Char, Pair<Bitmap, IntArray>>().apply {
@@ -352,7 +353,7 @@ class EkoFaceRenderer(
     private val peachLight = tintOf(1f, .8f, .74f)        // más claro para que se lea sobre el gorro rojo
     private val days = arrayOf("LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM")
     private val months = arrayOf("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
-    private fun clayH(ch: Char, h: Float) = when { ch == ':' -> h * .62f; ch.isLetter() -> h * .85f; else -> h }
+    private fun clayH(ch: Char, h: Float) = when { ch == ':' -> h * .62f; ch == '°' -> h * .45f; ch == '%' -> h * .85f; ch.isLetter() -> h * .85f; else -> h }
     private fun clayW(ch: Char, h: Float): Float { val b = clayG[ch] ?: return h * .6f; return b.width * clayH(ch, h) / b.height }
     /** Escribe un texto con las letras de plastilina, centrado en x, con la parte de arriba en top. [tint] = índices a colorear. */
     private fun drawClay(c: Canvas, text: String, top: Float, h: Float, alpha: Float, tint: IntRange? = null, tintF: android.graphics.ColorFilter? = null) {
@@ -363,7 +364,7 @@ class EkoFaceRenderer(
         for ((i, ch) in text.withIndex()) {
             if (ch == ' ') { x += space; continue }
             val b = clayG[ch]
-            val gh = clayH(ch, h); val gw = clayW(ch, h); val y = top + (h - gh) / 2
+            val gh = clayH(ch, h); val gw = clayW(ch, h); val y = if (ch == '°') top else top + (h - gh) / 2
             if (b == null) {   // letra que aún no tengo en plastilina: la escribo normal
                 dateP.textSize = gh * 1.15f; dateP.color = 0xFFF5EDE4.toInt(); dateP.alpha = clayP.alpha
                 dateP.textAlign = Paint.Align.LEFT; c.drawText(ch.toString(), x, y + gh, dateP); dateP.textAlign = Paint.Align.CENTER
@@ -378,6 +379,62 @@ class EkoFaceRenderer(
         }
     }
 
+    private val dimF = android.graphics.LightingColorFilter(0x8C8C8C, 0)
+    private val bStep = art("clay/step.webp"); private val bBatt = art("clay/battery.webp")
+    private val bDrop = art("clay/drop.webp"); private val bSnow = art("clay/snow.webp")
+    private val battFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val battShine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF }
+    /** Ancho que ocupa un trozo de texto de plastilina. */
+    private fun clayWidth(t: String, h: Float): Float { var w = 0f; for (ch in t) w += clayW(ch, h) + h * .06f; return w }
+    private fun iconAt(c: Canvas, b: Bitmap, x: Float, top: Float, h: Float, ih: Float): Float {
+        val w = b.width * ih / b.height; dst.set(x, top + (h - ih) / 2, x + w, top + (h + ih) / 2); c.drawBitmap(b, null, dst, clayP); return w
+    }
+    /** Línea de abajo: tiempo y grados · pasos · batería, todo en plastilina. */
+    private fun drawInfo(c: Canvas, top: Float, h: Float, alpha: Float) {
+        val wx = wxNow
+        val wIcon: Bitmap? = when {
+            wx == null || !wx.known -> null
+            wx.sky == Weather.Sky.RAIN || wx.sky == Weather.Sky.STORM -> bDrop
+            wx.sky == Weather.Sky.SNOW -> bSnow
+            wx.sky == Weather.Sky.CLEAR -> if (nightNow > .5f) bMoon else bSun
+            else -> bCloud
+        }
+        val temp = if (wx != null && wx.known) "${Math.round(wx.temp)}°" else ""
+        val steps = stepsToday.toString(); val batt = "$battPct%"
+        val ih = h * 1.25f; val gap = h * .7f; val sp = h * .12f
+        fun iw(b: Bitmap, hh: Float) = b.width * hh / b.height
+        var total = 0f
+        if (wIcon != null) total += iw(wIcon, ih) + sp + clayWidth(temp, h) + gap
+        total += iw(bStep, ih) + sp + clayWidth(steps, h) + gap
+        total += iw(bBatt, h * .95f) + sp + clayWidth(batt, h)
+        var x = X(233f) - total / 2
+        clayP.alpha = (alpha * 255).toInt(); clayShadowP.alpha = (alpha * 100).toInt()
+        fun txt(t: String) { var w = 0f; for (ch in t) w += clayW(ch, h) + h * .06f; drawClayAt(c, t, x, top, h); x += w }
+        if (wIcon != null) { x += iconAt(c, wIcon, x, top, h, ih) + sp; txt(temp); x += gap }
+        x += iconAt(c, bStep, x, top, h, ih) + sp; txt(steps); x += gap
+        // la pila: se rellena según la carga, verde si va bien y rosa si queda poca
+        val bh = h * .95f; val bw = iw(bBatt, bh); val by = top + (h - bh) / 2
+        dst.set(x, by, x + bw, by + bh); c.drawBitmap(bBatt, null, dst, clayP)
+        val fx0 = x + bw * .13f; val fx1 = x + bw * .79f; val fy0 = by + bh * .26f; val fy1 = by + bh * .72f
+        val fx = fx0 + (fx1 - fx0) * (battPct / 100f).coerceIn(.06f, 1f)
+        battFill.color = if (battPct > 25) 0xFF96D796.toInt() else 0xFFF2907E.toInt(); battFill.alpha = clayP.alpha
+        c.drawRoundRect(fx0, fy0, fx, fy1, (fy1 - fy0) / 2, (fy1 - fy0) / 2, battFill)
+        battShine.alpha = (alpha * 85).toInt(); c.drawRoundRect(fx0 + bh * .06f, fy0 + bh * .05f, max(fx0 + bh * .08f, fx - bh * .06f), fy0 + bh * .16f, bh * .05f, bh * .05f, battShine)
+        x += bw + sp; txt(batt)
+    }
+    /** Como drawClay pero empezando en x (sin centrar). */
+    private fun drawClayAt(c: Canvas, text: String, x0: Float, top: Float, h: Float) {
+        var x = x0
+        for (ch in text) {
+            val b = clayG[ch] ?: continue
+            val gh = clayH(ch, h); val gw = clayW(ch, h); val y = if (ch == '°') top else top + (h - gh) / 2
+            val sc = gh / b.height
+            clayS[ch]?.let { (sb, off) -> dst.set(x + off[0] * sc, y + off[1] * sc + X(2f), x + (off[0] + sb.width) * sc, y + (off[1] + sb.height) * sc + X(2f)); c.drawBitmap(sb, null, dst, clayShadowP) }
+            dst.set(x, y, x + gw, y + gh); c.drawBitmap(b, null, dst, clayP)
+            x += gw + h * .06f
+        }
+    }
+
     private fun drawTime(c: Canvas, z: ZonedDateTime, ambient: Boolean, center: Float) {
         val tt = String.format(Locale.US, "%02d:%02d", z.hour, z.minute)
         val big = 1f - farT
@@ -389,7 +446,18 @@ class EkoFaceRenderer(
                 val d = String.format(Locale.US, "%s %d %s", days[z.dayOfWeek.value - 1], z.dayOfMonth, months[z.monthValue - 1])
                 val xmas = monthNow == 12 || (monthNow == 1 && dayNow <= 6)
                 drawClay(c, d, top + h + X(12f), X(32f), big, 4 until 4 + z.dayOfMonth.toString().length, if (xmas) peachLight else peach)
+                drawInfo(c, top + h + X(56f), X(24f), big)
             }
+            return
+        }
+        // siempre encendida: la misma hora de plastilina, apagadita y sin sombras
+        run {
+            val h = X(82f); val top = X(50f)
+            clayP.colorFilter = dimF; val keep = clayShadowP.color; clayShadowP.color = 0
+            drawClay(c, tt, top, h, 1f, 0 until tt.length, dimF)
+            val d = String.format(Locale.US, "%s %d %s", days[z.dayOfWeek.value - 1], z.dayOfMonth, months[z.monthValue - 1])
+            drawClay(c, d, top + h + X(12f), X(32f), 1f, 0 until d.length, dimF)
+            clayP.colorFilter = null; clayShadowP.color = keep
             return
         }
         timeP.textSize = X(62f + 42f * big)
@@ -427,6 +495,8 @@ class EkoFaceRenderer(
     private val eyeClosed = Path().apply { moveTo(-7f, 0f); quadTo(0f, 5f, 7f, 0f) }
     private val eyeHalf = Path().apply { moveTo(-6.8f, -.6f); arcTo(-6.8f, -7.4f, 6.8f, 6.2f, 180f, -180f, false); close() }
     private val handPaint = clay(-14f, -34f, 28f, 68f)
+    private val headDim = clay(-100f, -104f, 200f, 162f).apply { colorFilter = android.graphics.LightingColorFilter(0x3A3A3A, 0) }
+    private val inkDim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF101010.toInt(); style = Paint.Style.STROKE; strokeWidth = 3f; strokeCap = Paint.Cap.ROUND }
     private val bNote = art("fx-note.webp")
     private val bSanta = art("hat-santa.webp"); private val bPumpkin = art("hat-pumpkin.webp"); private val bParty = art("hat-party.webp")
     private val bNightcap = art("nightcap.webp"); private val bGlasses = art("glasses.webp")
@@ -486,9 +556,10 @@ class EkoFaceRenderer(
         val sq = if (t - squishAt in 0f..0.6f) 1f - sin((t - squishAt) / .6f * PI.toFloat()) * .12f else 1f
         c.scale(k * (1f + (1f - sq) * .6f), k * sq, 0f, 20f * k)
         if (ambient) {
-            c.drawPath(headPath, outline)
-            c.save(); c.translate(-32f, 20f); c.drawPath(eyeClosed, outline); c.restore()
-            c.save(); c.translate(32f, 20f); c.drawPath(eyeClosed, outline); c.restore()
+            // siempre encendida: solo la cabeza, apagadita, dormitando
+            c.drawPath(headPath, headDim)
+            c.save(); c.translate(-32f, 20f); c.drawPath(eyeClosed, inkDim); c.restore()
+            c.save(); c.translate(32f, 20f); c.drawPath(eyeClosed, inkDim); c.restore()
             c.restore(); return
         }
         if (arms) {
@@ -644,6 +715,9 @@ class EkoFaceRenderer(
             lastCheck = t
             val b = ctx.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             charging = (b?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+            val lv = b?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1; val sc = b?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (lv >= 0 && sc > 0) battPct = lv * 100 / sc
+            stepsToday = runCatching { Steps.read(ctx).today }.getOrDefault(stepsToday)
         }
         // a veces se esconde y la hora se queda sola en el centro; al rato vuelve a asomarse
         if (ambient || far || walkingYou || charging) hidden = false

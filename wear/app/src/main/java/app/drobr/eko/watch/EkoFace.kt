@@ -269,6 +269,7 @@ class EkoFaceRenderer(
         if (!permAsked && PermActivity.wanted().any { ctx.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }) {
             permAsked = true; runCatching { ctx.startActivity(Intent(ctx, PermActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return
         }
+        if (gameOn) { gameTap(x, y); return }
         if (galleryOpen) {   // galería: cada toque pasa de página; tras la última, se cierra
             galleryPage++; galleryAt = now(); if (galleryPage >= (Treasures.all.size + 8) / 9) galleryOpen = false
             Buzz.tick(ctx); return
@@ -309,11 +310,53 @@ class EkoFaceRenderer(
         // lejos: botones a los lados y Eko en el centro
         when {
             chatting -> back()                                        // charlando: un toque y vuelve a asomarse
-            menuPos.any { hypot(x - it.second[0], y - it.second[1]) < 40f } ->
-                act(menuPos.first { hypot(x - it.second[0], y - it.second[1]) < 40f }.first)
+            menuPos.any { hypot(x - it.second[0], y - it.second[1]) < 38f } ->
+                act(menuPos.first { hypot(x - it.second[0], y - it.second[1]) < 38f }.first)
             y > 200f && abs(x - 233f) < 120f -> back()                // tocar a Eko lejos: vuelve a asomarse
             else -> back()
         }
+    }
+
+    // ---------- escondite ----------
+    private var gameOn = false; private var round = 0; private var caught = 0
+    private var peekAt = 0f; private var peekLen = 1.8f; private var gameAngle = 0f; private var roundDone = false; private var caughtAt = -9f
+    private fun startGame() {
+        val t = now(); back(); hidden = false; gameOn = true; round = 0; caught = 0
+        closeSay = "¡Al escondite! Búscame…"; closeSayUntil = t + 1.6f
+        nextRound(t + 1.6f); Buzz.tick(ctx)
+    }
+    private fun nextRound(from: Float) {
+        round++; roundDone = false; caughtAt = -9f
+        val sides = listOf(0f, 90f, 180f, -90f).filter { it != gameAngle }
+        gameAngle = sides.random()
+        peekAt = from + .6f + Random.nextFloat() * .9f
+        peekLen = when (round) { 1 -> 1.9f; 2 -> 1.5f; else -> 1.15f }
+    }
+    /** Cuánto asoma (0 escondido, 1 asomado del todo). Si lo pillas, se esconde rapidito. */
+    private fun peekAmt(t: Float): Float {
+        if (caughtAt > 0f) return (1f - (t - caughtAt) / .35f).coerceIn(0f, 1f)
+        val p = t - peekAt
+        if (p < 0f || p > peekLen) return 0f
+        val up = (p / .25f).coerceAtMost(1f); val down = ((peekLen - p) / .25f).coerceAtMost(1f)
+        return min(up, down)
+    }
+    private fun gameTick(t: Float) {
+        if (!gameOn) return
+        val over = if (caughtAt > 0f) t - caughtAt > .5f else t - peekAt > peekLen + .2f
+        if (!over || roundDone) return
+        roundDone = true
+        if (round < 3) nextRound(t)
+        else {
+            gameOn = false; gameAngle = 0f; hello = t
+            s = Needs.give(ctx, Need.JUEGO, 10f + caught * 8f); Memory.record(ctx, "play")
+            closeSay = when (caught) { 3 -> "¡3 de 3! ¡Eres un crack!"; 0 -> "¡Jaja, no me has visto ni una vez!"; else -> "¡Me has pillado $caught de 3!" }
+            closeSayUntil = t + 3.5f; Voice.say(ctx, closeSay, Voice.Mood.HAPPY); Buzz.thanks(ctx)
+        }
+    }
+    private fun gameTap(x: Float, y: Float) {
+        val t = now(); if (caughtAt > 0f || peekAmt(t) < .3f) return
+        val hit = when (gameAngle) { 0f -> y > 290f; 180f -> y < 176f; 90f -> x < 176f; else -> x > 290f }
+        if (hit) { caught++; caughtAt = t; squishAt = t; Voice.giggle(ctx); Buzz.tick(ctx) }
     }
 
     private fun act(n: Need) {
@@ -322,7 +365,7 @@ class EkoFaceRenderer(
             Need.HAMBRE -> { s = Needs.give(ctx, Need.HAMBRE, 30f); Memory.record(ctx, "fed"); Voice.nom(ctx) }
             Need.CARINO -> { s = Needs.give(ctx, Need.CARINO, 15f); Memory.record(ctx, "pet"); Voice.giggle(ctx) }
             Need.SUENO -> { s = Needs.give(ctx, Need.SUENO, 0f); Voice.yawn(ctx) }
-            Need.JUEGO -> { s = Needs.give(ctx, Need.JUEGO, 25f); Memory.record(ctx, "play"); Voice.giggle(ctx); playAt = now() }
+            Need.JUEGO -> { startGame(); return }
         }
         Buzz.thanks(ctx)
         val t = now()
@@ -527,7 +570,7 @@ class EkoFaceRenderer(
         }
     }
 
-    private var textCache: Bitmap? = null; private var textKey = ""
+    private var textCache: Bitmap? = null; private var textKey = ""; private val textP = Paint(Paint.FILTER_BITMAP_FLAG)
     private fun drawTimeLive(c: Canvas, z: ZonedDateTime, tt: String, big: Float, center: Float) {
         val h = X(54f + 28f * big)
         val top = X(40f + 10f * big + 122f * center)
@@ -552,7 +595,8 @@ class EkoFaceRenderer(
                 drawTimeLive(Canvas(bm), z, tt, if (farT > .5f) 0f else 1f, if (center > .5f) 1f else 0f)
                 textCache = bm; textKey = key
             }
-            c.drawBitmap(textCache!!, 0f, 0f, null)
+            textP.alpha = if (gameOn) 90 else 255
+            c.drawBitmap(textCache!!, 0f, 0f, textP)
             return
         }
         if (!ambient) { drawTimeLive(c, z, tt, big, center); return }
@@ -601,6 +645,18 @@ class EkoFaceRenderer(
     private val eyeClosed = Path().apply { moveTo(-7f, 0f); quadTo(0f, 5f, 7f, 0f) }
     private val eyeHalf = Path().apply { moveTo(-6.8f, -.6f); arcTo(-6.8f, -7.4f, 6.8f, 6.2f, 180f, -180f, false); close() }
     private val handPaint = clay(-14f, -34f, 28f, 68f)
+    private val imgDim = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = android.graphics.LightingColorFilter(0x3A3A3A, 0) }
+    /** Gorro (mismas medidas que en la app, siempre bien encajado en la cabeza). */
+    private fun drawHat(c: Canvas, hat: Bitmap?, p: Paint) {
+        when (hat) {
+            null -> {}
+            bParty -> { c.save(); c.translate(36f, -86f); c.rotate(18f); dst.set(-50f, -127f, 50f, 0f); c.drawBitmap(hat, null, dst, p); c.restore() }
+            bNightcap -> { dst.set(-104f, -216f, 168f, -21f); c.drawBitmap(hat, null, dst, p) }
+            bPumpkin -> { dst.set(-107f, -211f, 107f, -30f); c.drawBitmap(hat, null, dst, p) }
+            bCrown -> { c.save(); c.translate(4f, -86f); c.rotate(7f); dst.set(-86f, -117f, 86f, 3f); c.drawBitmap(hat, null, dst, p); c.restore() }
+            else -> { dst.set(-104f, -207f, 164f, -28f); c.drawBitmap(hat, null, dst, p) }
+        }
+    }
     private val headDim = clay(-100f, -104f, 200f, 162f).apply { colorFilter = android.graphics.LightingColorFilter(0x3A3A3A, 0) }
     private val inkDim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF101010.toInt(); style = Paint.Style.STROKE; strokeWidth = 3f; strokeCap = Paint.Cap.ROUND }
     private val bNote = art("fx-note.webp")
@@ -685,6 +741,8 @@ class EkoFaceRenderer(
             c.drawPath(headPath, headDim)
             c.save(); c.translate(-32f, 20f); c.drawPath(eyeClosed, inkDim); c.restore()
             c.save(); c.translate(32f, 20f); c.drawPath(eyeClosed, inkDim); c.restore()
+            if (t < glassesUntil) { dst.set(-62f, -5f, 62f, 44.6f); c.drawBitmap(bGlasses, null, dst, imgDim) }
+            drawHat(c, hatFor(dozing), imgDim)   // el mismo gorro que con la pantalla encendida, apagadito
             c.restore(); return
         }
         if (arms) {
@@ -706,9 +764,17 @@ class EkoFaceRenderer(
             else if (thanks) { aL = 80f + sin(t * 9f) * 18f; aR = -80f - sin(t * 9f) * 18f }
             else if (talking && askNeed != Need.HAMBRE) { aL += sin(t * 5f) * 14f; aR -= sin(t * 5f + 1.3f) * 14f }
             else { aL += sin(t * 1.4f) * 4f; aR -= sin(t * 1.4f) * 4f }
-            c.save(); c.rotate(12f + aL, -52f, 62f); c.drawOval(-74f, 58f, -46f, 126f, armL); c.restore()
-            c.save(); c.rotate(-12f + aR, 52f, 62f); c.drawOval(46f, 58f, 74f, 126f, armR); c.restore()
+            // comiendo: los brazos van por delante del cuerpo, sujetando la galleta
+            val armsFront = t - eatAt in 0f..3f
+            if (!armsFront) {
+                c.save(); c.rotate(12f + aL, -52f, 62f); c.drawOval(-74f, 58f, -46f, 126f, armL); c.restore()
+                c.save(); c.rotate(-12f + aR, 52f, 62f); c.drawOval(46f, 58f, 74f, 126f, armR); c.restore()
+            }
             c.drawRoundRect(-52f, 40f, 52f, 146f, 46f, 46f, bodyPaint)
+            if (armsFront) {
+                c.save(); c.rotate(12f + aL, -52f, 62f); c.drawOval(-74f, 58f, -46f, 126f, armL); c.restore()
+                c.save(); c.rotate(-12f + aR, 52f, 62f); c.drawOval(46f, 58f, 74f, 126f, armR); c.restore()
+            }
             if (dp) when (doing) {
                 1 -> {
                     // la taza en la mano derecha, con vapor
@@ -739,15 +805,7 @@ class EkoFaceRenderer(
         }
         // a veces, porque le apetece, se pone las gafas
         if (t < glassesUntil && !dozing) { dst.set(-62f, -5f, 62f, 44.6f); c.drawBitmap(bGlasses, null, dst, img) }
-        // gorro (mismas medidas que en la app, siempre bien encajado en la cabeza)
-        when (val hat = hatFor(dozing)) {
-            null -> {}
-            bParty -> { c.save(); c.translate(36f, -86f); c.rotate(18f); dst.set(-50f, -127f, 50f, 0f); c.drawBitmap(hat, null, dst, img); c.restore() }
-            bNightcap -> { dst.set(-104f, -216f, 168f, -21f); c.drawBitmap(hat, null, dst, img) }
-            bPumpkin -> { dst.set(-107f, -211f, 107f, -30f); c.drawBitmap(hat, null, dst, img) }
-            bCrown -> { c.save(); c.translate(4f, -86f); c.rotate(7f); dst.set(-86f, -117f, 86f, 3f); c.drawBitmap(hat, null, dst, img); c.restore() }
-            else -> { dst.set(-104f, -207f, 164f, -28f); c.drawBitmap(hat, null, dst, img) }
-        }
+        drawHat(c, hatFor(dozing), img)
         val playing = t - playAt in 0f..4f
         if (doing == 4 || playing) {
             // la pelota: bota sobre la cabeza y, cuando te ve, se le cae
@@ -787,7 +845,7 @@ class EkoFaceRenderer(
         if (ep in 0f..3f) {
             // vuela del botón a sus manos y le da tres mordiscos
             val fly = (ep / .5f).coerceIn(0f, 1f); val e = 1f - (1f - fly) * (1f - fly)
-            val cx = X(150f) + (mx - X(150f)) * e; val cy = X(418f) + (my + 34f * k - X(418f)) * e - sin(fly * PI.toFloat()) * X(40f)
+            val cx = X(98f) + (mx - X(98f)) * e; val cy = X(304f) + (my + 34f * k - X(304f)) * e - sin(fly * PI.toFloat()) * X(40f)
             val sz = X(58f) - X(10f) * e
             val bites = ((ep - .8f) / .7f).toInt().let { if (ep < .8f) 0 else it + 1 }.coerceAtMost(4)
             if (bites < 4) {
@@ -831,22 +889,27 @@ class EkoFaceRenderer(
     private val bubble = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEEFFFAF4.toInt() }
     private val bubbleText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF46322C.toInt(); textAlign = Paint.Align.CENTER }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private fun drawBubble(c: Canvas, text: String, a: Float) {
-        bubbleText.textSize = X(20f)
-        val bw = bubbleText.measureText(text) + X(32f)
-        bubble.alpha = (a * 238).toInt(); bubbleText.alpha = (a * 255).toInt()
-        c.drawRoundRect(X(233f) - bw / 2, X(110f), X(233f) + bw / 2, X(148f), X(19f), X(19f), bubble)
-        c.drawText(text, X(233f), X(136f), bubbleText)
+    private val tail = Path()
+    /** Bocadillo con piquito que apunta a Eko (y = parte de arriba, en unidades de 466). */
+    private fun drawSpeech(c: Canvas, text: String, y: Float, a: Float = 1f, size: Float = 18f) {
+        bubbleText.textSize = X(size)
+        val bw = bubbleText.measureText(text) + X(32f); val bh = X(size + 18f)
+        bubble.alpha = (a * 242).toInt(); bubbleText.alpha = (a * 255).toInt()
+        c.drawRoundRect(X(233f) - bw / 2, X(y), X(233f) + bw / 2, X(y) + bh, bh / 2, bh / 2, bubble)
+        tail.reset(); tail.moveTo(X(224f), X(y) + bh - 1f); tail.lineTo(X(242f), X(y) + bh - 1f); tail.lineTo(X(235f), X(y) + bh + X(11f)); tail.close()
+        c.drawPath(tail, bubble)
+        c.drawText(text, X(233f), X(y) + bh / 2 + X(size * .35f), bubbleText)
     }
+    private fun drawBubble(c: Canvas, text: String, a: Float) = drawSpeech(c, text, 196f, a, 19f)
     private val iconShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(0f, 0f, 1f, intArrayOf(0x55382818, 0x00382818), null, Shader.TileMode.CLAMP)
     }
-    private val menuPos = listOf(Need.HAMBRE to floatArrayOf(84f, 318f), Need.SUENO to floatArrayOf(382f, 318f),
-        Need.JUEGO to floatArrayOf(126f, 412f), Need.CARINO to floatArrayOf(340f, 412f))
+    private val menuPos = listOf(Need.HAMBRE to floatArrayOf(98f, 304f), Need.SUENO to floatArrayOf(368f, 304f),
+        Need.JUEGO to floatArrayOf(142f, 392f), Need.CARINO to floatArrayOf(324f, 392f))
     private fun menuIcon(n: Need) = when (n) { Need.HAMBRE -> bCookie; Need.JUEGO -> bBall; Need.SUENO -> bZ; Need.CARINO -> bHeart }
     private fun drawButton(c: Canvas, b: Bitmap, x: Float, y: Float, col: Int, a: Float, wants: Boolean = false) {
         val bob = if (wants) -abs(sin(now() * 5f)) * 10f else sin(now() * 3f + x) * 2f
-        val s = X(if (wants) 62f else 54f); val hh = s * b.height / b.width
+        val s = X(if (wants) 56f else 50f); val hh = s * b.height / b.width
         c.save(); c.translate(0f, X(bob))
         img.alpha = (a * 255).toInt(); dst.set(X(x) - s / 2, X(y) - hh / 2, X(x) + s / 2, X(y) + hh / 2); c.drawBitmap(b, null, dst, img); img.alpha = 255
         c.restore()
@@ -887,14 +950,14 @@ class EkoFaceRenderer(
         }
         // a veces se esconde y la hora se queda sola en el centro; al rato vuelve a asomarse
         if (ambient || far || doing != 0 || walkingYou || charging) hidden = false
-        else if (!hidden && giftPhase == 0 && t > nextHide && t - hello > 5f) { hidden = true; showAt = t + 8f + Random.nextFloat() * 16f }
+        else if (!hidden && giftPhase == 0 && !gameOn && t > nextHide && t - hello > 5f) { hidden = true; showAt = t + 8f + Random.nextFloat() * 16f }
         else if (hidden && t > showAt) { hidden = false; hello = t; nextHide = t + 30f + Random.nextFloat() * 40f }
         if (!ambient && !far && doing == 0 && !hidden && giftPhase == 0 && t > nextHip) { hipAt = t; nextHip = t + 240f + Random.nextFloat() * 300f }
-        if (!ambient && !far && doing == 0 && !hidden && giftPhase == 0 && !galleryOpen && t > nextChat && t - hello > 3f) { if (Random.nextFloat() < .55f) chat(); nextChat = t + 40f + Random.nextFloat() * 50f }
+        if (!ambient && !far && doing == 0 && !hidden && giftPhase == 0 && !galleryOpen && !gameOn && t > nextChat && t - hello > 3f) { if (Random.nextFloat() < .55f) chat(); nextChat = t + 40f + Random.nextFloat() * 50f }
         if (chilly && !hidden && !far && t > nextSneeze) { sneezeAt = t; nextSneeze = t + 90f + Random.nextFloat() * 120f }
         hideT += ((if (hidden) 1f else 0f) - hideT) * min(1f, dt * (if (hidden) 2.2f else 3.2f))
         // regalo: si hay alguno esperando, Eko se agacha y aparece la caja
-        if (!ambient && giftPhase == 0 && giftPending > 0 && !far && doing == 0 && !galleryOpen && t > closeSayUntil) { giftPhase = 1; giftAt = t; hidden = false }
+        if (!ambient && giftPhase == 0 && giftPending > 0 && !far && doing == 0 && !galleryOpen && !gameOn && t > closeSayUntil) { giftPhase = 1; giftAt = t; hidden = false }
         if (ambient && galleryOpen) galleryOpen = false
         if (galleryOpen && t - galleryAt > 20f) galleryOpen = false
         giftT += ((if (giftPhase != 0) 1f else 0f) - giftT) * min(1f, dt * (if (giftPhase != 0) 4f else 3f))
@@ -903,9 +966,15 @@ class EkoFaceRenderer(
         if (ambient) canvas.drawColor(Color.BLACK) else drawSky(canvas, dt, t, zonedDateTime)
 
         // de cerca (cabeza grande, ojos y mejillas) → lejos (de cintura para arriba, más pequeño)
-        val k = X(.574f * (2.7f + (2.0f - 2.7f) * farT))
-        val eyesY = X(424f + (345f - 424f) * farT + 250f * max(hideT, giftT))
-        if (max(hideT, giftT) < .98f) drawEko(canvas, X(233f), eyesY, k, t, ambient, farT > .3f)
+        val k = X(.574f * (2.7f + (1.7f - 2.7f) * farT))
+        var eyesY = X(424f + (372f - 424f) * farT + 250f * max(hideT, giftT))
+        if (gameOn && !ambient) {
+            // escondite: asoma por abajo, por arriba (bocabajo) o por los lados
+            eyesY = X(424f + 250f * (1f - peekAmt(t)))
+            canvas.save(); canvas.rotate(gameAngle, X(233f), X(233f))
+            drawEko(canvas, X(233f), eyesY, k, t, false, false)
+            canvas.restore()
+        } else if (max(hideT, giftT) < .98f) drawEko(canvas, X(233f), eyesY, k, t, ambient, farT > .3f)
 
         if (!ambient && farT < .3f && hideT < .3f) {
             // vaho cuando hace frío
@@ -954,6 +1023,8 @@ class EkoFaceRenderer(
             canvas.save(); canvas.translate(X(p[0] + sin(p[3]) * 10f), X(p[1])); canvas.rotate(p[3] * 57f)
             canvas.drawRect(X(-6f), X(-3.5f) * abs(cos(p[3] * 1.7f)), X(6f), X(3.5f) * abs(cos(p[3] * 1.7f)), confP); canvas.restore()
         }
+        if (ambient && gameOn) { gameOn = false; gameAngle = 0f }
+        gameTick(t)
         if (!ambient) { drawTreats(canvas, t, eyesY, k); drawGift(canvas, t); pace(t) }
         // la hora siempre por delante de Eko y sus gorros
         drawTime(canvas, zonedDateTime, ambient, hideT * (1f - farT))
@@ -1014,8 +1085,8 @@ class EkoFaceRenderer(
             val pop = if (ap < 1f) (1f - (1f - ap) * (1f - ap)) * (1f + .15f * sin(ap * PI.toFloat())) else 1f
             if (ap > 0f) {
                 drawSparks(c, t, ap)
-                bmpAt(c, bParcel, 233f, 330f + sin(t * 2f) * 8f, 150f * pop, sin(t * 1.6f) * 5f)
-                drawPill(c, "¡Eko ha encontrado algo!", 198f, 18f)
+                bmpAt(c, bParcel, 233f, 345f + sin(t * 2f) * 8f, 145f * pop, sin(t * 1.6f) * 5f)
+                drawSpeech(c, "¡Eko ha encontrado algo!", 222f)
             }
         } else if (giftPhase == 2) {
             val op = t - openAt
@@ -1038,7 +1109,7 @@ class EkoFaceRenderer(
                 if (ap > .6f) drawPill(c, it.name, 372f, 22f, "NUEVO · ${Treasures.owned(ctx).size} de ${Treasures.all.size}")
             }
         }
-        if (!far && giftPhase == 0 && t < closeSayUntil && !galleryOpen) drawPill(c, closeSay, 198f, 18f)
+        if (!far && giftPhase == 0 && t < closeSayUntil && !galleryOpen) drawSpeech(c, closeSay, 250f)
     }
     private fun openGift() {
         val t = now()
@@ -1078,7 +1149,7 @@ class EkoFaceRenderer(
     private fun pace(t: Float) {
         val busy = far || t - hello < 2f || t - squishAt < 1f || t < cheerUntil || t - eatAt < 3.6f || t - petAt < 3.6f ||
             t - sneezeAt < 1f || t - yawnAt in -.2f..1.8f || farT in .01f..0.99f || hideT in .01f..0.99f ||
-            walkingYou || rainy || snowy || birthday || doing != 0 || t < tiltUntil || t - hipAt < 4f || t < blushUntil || t < grumpyUntil || giftPhase != 0 || giftT in .01f..0.99f || t - playAt < 4.2f
+            walkingYou || rainy || snowy || birthday || doing != 0 || t < tiltUntil || t - hipAt < 4f || t < blushUntil || t < grumpyUntil || giftPhase != 0 || giftT in .01f..0.99f || t - playAt < 4.2f || gameOn
         val want = if (busy) 33L else 66L
         if (interactiveDrawModeUpdateDelayMillis != want) interactiveDrawModeUpdateDelayMillis = want
     }

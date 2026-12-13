@@ -108,6 +108,14 @@ object Treasures {
         } else if (streak >= 30 && streak % 30 == 0 && p.getString("tStreakDay", "") != today) {
             grant(ctx, Why.STREAK30); p.edit().putString("tStreakDay", today).apply()
         }
+        // en el mes de cada fiesta sale seguro al menos un complemento de esa fiesta (aunque ya lleves 3 regalos hoy)
+        val fest = when (d.monthValue) { 12 -> listOf("santa", "duende", "reno"); 10 -> listOf("calabaza", "bruja", "capa"); else -> null }
+        val monthKey = "${d.year}-${d.monthValue}"
+        if (fest != null && p.getString("tFestMonth", "") != monthKey) {
+            val taken = owned(ctx) + pending(ctx)
+            if (fest.none { it in taken }) p.edit().putString("tPending", (pending(ctx) + fest.first()).joinToString(",")).apply()
+            p.edit().putString("tFestMonth", monthKey).apply()
+        }
         // tu cumpleaños, Nochebuena y Halloween: un especial de regalo
         val special = birthday(d) || (d.monthValue == 12 && d.dayOfMonth == 24) || (d.monthValue == 10 && d.dayOfMonth == 31)
         if (special && p.getString("tDateDay", "") != today) { grant(ctx, Why.DATE); p.edit().putString("tDateDay", today).apply() }

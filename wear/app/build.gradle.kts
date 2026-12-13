@@ -62,7 +62,7 @@ val pcAssets = tasks.register<Copy>("pcAssets") {
             "hat-santa.webp", "hat-pumpkin.webp", "hat-party.webp", "glasses.webp",
             // regalos y tesoros
             "parcel.webp", "fx-spark.webp", "hat-crown.webp", "bowtie.webp", "medal.webp", "balloon.webp", "seed.webp", "wand.webp",
-            "deco-trophy.webp", "juggle-ball.webp", "hat-witch.webp", "cape-vampire.webp", "hat-elf.webp", "hat-antler.webp")
+            "deco-trophy.webp", "juggle-ball.webp", "hat-witch.webp", "cape-vampire.webp", "hat-elf.webp", "hat-antler.webp", "nose.webp")
         into("art")
     }
     // la habitación de la casa (la misma del Eko del móvil)

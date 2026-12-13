@@ -151,7 +151,7 @@ class EkoFaceRenderer(
             val msg = p.getString("faceMsg", "") ?: ""
             if (msg.isNotEmpty() && System.currentTimeMillis() - p.getLong("faceMsgAt", 0) < 3_600_000L) {
                 p.edit().putString("faceMsg", "").apply()
-                sayLine = msg; sayUntil = now() + 6f; far = true
+                say(msg, 6f)
             }
         }
     }
@@ -163,16 +163,15 @@ class EkoFaceRenderer(
         val nowMs = System.currentTimeMillis(); val away = if (lastVisibleMs == 0L) 0L else nowMs - lastVisibleMs; lastVisibleMs = nowMs
         if (hidden) { if (Random.nextFloat() < .6f) { hidden = false; nextHide = t + 30f + Random.nextFloat() * 30f } ; return }
         if (Steps.takeCelebration(ctx)) { celebrate(); return }
-        if (away > 3_600_000L && !asleep() && !far) { far = true; askNeed = null; sayLine = "¡Has vuelto!"; sayUntil = t + 3.5f; cheerUntil = t + 2f }
+        if (away > 3_600_000L && !asleep() && !far) { say("¡Has vuelto!", 3.5f); cheerUntil = t + 2f }
         tiltStart()
         refreshOwned()
         crownOn = wear.isEmpty() && "corona" in ownedSet && Random.nextFloat() < .25f   // si tiene la corona, a veces se la pone
         if (giftPending > 0) return   // hay regalo esperando: que sea lo primero que veas
         // llevas mucho rato sin moverte (de día): te propone un paseo
         if (!far && !asleep() && hourNow in 10f..21f && nowMs - stepsChangedMs > 75 * 60_000L && nowMs - lastNudgeMs > 2 * 3_600_000L) {
-            lastNudgeMs = nowMs; far = true; askNeed = null
-            sayLine = listOf("Llevamos mucho rato quietos… ¿damos un paseo?", "¿Estiramos las piernas un poquito?", "¡Me apetece andar! ¿Vamos?").random()
-            sayUntil = t + 4.5f; askUntil = sayUntil; return
+            lastNudgeMs = nowMs
+            say(listOf("Llevamos mucho rato quietos… ¿damos un paseo?", "¿Estiramos las piernas un poquito?", "¡Me apetece andar! ¿Vamos?").random(), 4.5f); return
         }
         if (!far && !asleep() && !charging && hourNow >= 7f && hourNow < 23f && Random.nextFloat() < .45f) { startDoing(t); return }
         if (hourNow >= riseNow - .5f && hourNow < riseNow + 1.5f && Random.nextFloat() < .5f) yawnAt = t + 1.2f   // bostezo mañanero
@@ -208,8 +207,8 @@ class EkoFaceRenderer(
 
     private fun celebrate() {
         val st = Steps.read(ctx)
-        far = true; askNeed = null; hidden = false
-        sayLine = "¡Meta cumplida! ${Steps.fmt(st.today)} pasos"; sayUntil = now() + 5f; cheerUntil = now() + 5f
+        hidden = false
+        say("¡Meta cumplida! ${Steps.fmt(st.today)} pasos", 5f); cheerUntil = now() + 5f
         Buzz.joy(ctx)
     }
 
@@ -228,9 +227,14 @@ class EkoFaceRenderer(
     /** Duerme solo: de las 00:00 hasta que amanece, o mientras se carga. Dos toques lo despiertan media hora. */
     private var wakeUntilMs = 0L
     private fun asleep() = (charging || hourNow < riseNow) && System.currentTimeMillis() > wakeUntilMs
+    /** Te pide algo con un bocadillo, sin abrir el menú: los iconos solo salen cuando tú tocas a Eko. */
+    private var wishNeed: Need? = null; private var wishUntil = -9f
     private fun ask(n: Need) {
-        askNeed = n; askLine = wishLine(n); askUntil = now() + 20f; far = true
+        wishNeed = n; wishUntil = now() + 60f   // si abres el menú en el próximo minuto, lo que quería da saltitos
+        say(wishLine(n), 5f)
     }
+    /** Habla asomado (bocadillo sobre su cabeza), sin alejarse. */
+    private fun say(text: String, dur: Float) { closeSay = text; closeSayUntil = now() + dur; nextHide = max(nextHide, now() + dur + 5f) }
 
     private fun back() { far = false; askNeed = null; sayUntil = 0f; chatting = false }
 
@@ -272,8 +276,7 @@ class EkoFaceRenderer(
     private fun chat() {
         if (asleep() || far) return
         val l = chatLine() ?: return
-        far = true; askNeed = null; chatting = true
-        sayLine = l; sayUntil = now() + 4.5f; askUntil = sayUntil
+        say(l, 4.5f)
     }
 
     // ---------- toques ----------
@@ -299,9 +302,8 @@ class EkoFaceRenderer(
             val t = now()
             pokes.addLast(t); while (pokes.isNotEmpty() && t - pokes.first() > 3f) pokes.removeFirst()
             if (pokes.size >= 6) {   // demasiados toquecitos seguidos: se enfada un poco
-                pokes.clear(); grumpyUntil = t + 3.5f; far = true; askNeed = null
-                sayLine = listOf("¡Ya vale, que me desgastas!", "¡Eh! Un poco de respeto…", "¡Para, que me mareo!").random()
-                sayUntil = t + 3.5f; askUntil = sayUntil; Buzz.tick(ctx); return
+                pokes.clear(); grumpyUntil = t + 3.5f
+                say(listOf("¡Ya vale, que me desgastas!", "¡Eh! Un poco de respeto…", "¡Para, que me mareo!").random(), 3.5f); Buzz.tick(ctx); return
             }
             // guiño si le tocas un ojo, se sonroja si le tocas la mejilla
             if (hypot(x - 183f, y - 424f) < 24f) { winkL = t + .45f; Buzz.tick(ctx); return }
@@ -322,7 +324,8 @@ class EkoFaceRenderer(
                 } else { wakeTapAt = t; closeSay = "Zzz… (toca otra vez para despertarlo)"; closeSayUntil = t + 3f }
                 return
             }
-            far = true; askNeed = null; askUntil = now() + 20f        // tocar a Eko: se aleja y te atiende
+            far = true; askNeed = if (now() < wishUntil) wishNeed else null; askUntil = now() + 12f   // tocar a Eko: abre el menú
+            askLine = askNeed?.let { wishLine(it) } ?: ""
             Buzz.tick(ctx); return
         }
         // lejos: botones a los lados y Eko en el centro
@@ -695,6 +698,7 @@ class EkoFaceRenderer(
     // ---------- armario: los complementos especiales que has encontrado ----------
     private val bElf = art("hat-elf.webp"); private val bWitch = art("hat-witch.webp"); private val bAntler = art("hat-antler.webp")
     private val bFlowers = art("t/corona_flores.webp"); private val bStraw = art("t/sombrero_paja.webp"); private val bSunGlasses = art("t/gafas_sol.webp")
+    private val bNose = art("nose.webp")
     private val bScarf = art("scarf.webp"); private val bBowtie = art("bowtie.webp"); private val bCape = art("cape-vampire.webp")
     private var wear = ""   // "" = automático según el día; "nada" = sin nada; si no, el id del complemento
     private var ownedSet = emptySet<String>()
@@ -707,8 +711,9 @@ class EkoFaceRenderer(
         wear == "nada" -> ""
         wear.isNotEmpty() -> wear
         birthday && "cumple" in ownedSet -> "cumple"
-        (monthNow == 12 || (monthNow == 1 && dayNow <= 6)) && "santa" in ownedSet -> "santa"
-        ((monthNow == 10 && dayNow >= 25) || (monthNow == 11 && dayNow == 1)) && "calabaza" in ownedSet -> "calabaza"
+        // fiestas: se pone lo de la fiesta que tengas (Papá Noel, duende o reno; calabaza o bruja)
+        (monthNow == 12 || (monthNow == 1 && dayNow <= 6)) && listOf("santa", "duende", "reno").any { it in ownedSet } -> listOf("santa", "duende", "reno").first { it in ownedSet }
+        ((monthNow == 10 && dayNow >= 25) || (monthNow == 11 && dayNow == 1)) && listOf("calabaza", "bruja").any { it in ownedSet } -> listOf("calabaza", "bruja").first { it in ownedSet }
         crownOn -> "corona"
         else -> ""
     }
@@ -726,6 +731,7 @@ class EkoFaceRenderer(
     }
     /** Lo que va en el cuello (bufanda, pajarita). */
     private fun drawNeck(c: Canvas, p: Paint) {
+        if (current() == "reno") { dst.set(-11.5f, 25f, 11.5f, 47.7f); c.drawBitmap(bNose, null, dst, p) }   // la nariz roja del reno
         when (current()) {
             "bufanda" -> { dst.set(-49f, 10f, 51f, 135f); c.drawBitmap(bScarf, null, dst, p) }
             "pajarita" -> { dst.set(-28f, 42f, 28f, 72.8f); c.drawBitmap(bBowtie, null, dst, p) }

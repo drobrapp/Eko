@@ -163,7 +163,8 @@ class EkoFaceRenderer(
         if (Steps.takeCelebration(ctx)) { celebrate(); return }
         if (away > 3_600_000L && !asleep() && !far) { far = true; askNeed = null; sayLine = "¡Has vuelto!"; sayUntil = t + 3.5f; cheerUntil = t + 2f }
         tiltStart()
-        crownOn = wear.isEmpty() && "corona" in Treasures.owned(ctx) && Random.nextFloat() < .25f   // si tiene la corona, a veces se la pone
+        refreshOwned()
+        crownOn = wear.isEmpty() && "corona" in ownedSet && Random.nextFloat() < .25f   // si tiene la corona, a veces se la pone
         if (giftPending > 0) return   // hay regalo esperando: que sea lo primero que veas
         // llevas mucho rato sin moverte (de día): te propone un paseo
         if (!far && !asleep() && hourNow in 10f..21f && nowMs - stepsChangedMs > 75 * 60_000L && nowMs - lastNudgeMs > 2 * 3_600_000L) {
@@ -379,7 +380,7 @@ class EkoFaceRenderer(
         when (n) {
             Need.HAMBRE -> { s = Needs.give(ctx, Need.HAMBRE, 30f); Memory.record(ctx, "fed"); Voice.nom(ctx) }
             Need.CARINO -> { s = Needs.give(ctx, Need.CARINO, 15f); Memory.record(ctx, "pet"); Voice.giggle(ctx) }
-            Need.SUENO -> { back(); closetOpen = true; closetAt = now(); Buzz.tick(ctx); return }   // el armario
+            Need.SUENO -> { back(); refreshOwned(); closetOpen = true; closetPage = 0; closetAt = now(); Buzz.tick(ctx); return }   // el armario
             Need.JUEGO -> { startGame(); return }
         }
         Buzz.thanks(ctx)
@@ -670,6 +671,8 @@ class EkoFaceRenderer(
             bPumpkin -> { dst.set(-107f, -211f, 107f, -30f); c.drawBitmap(hat, null, dst, p) }
             bCrown -> { c.save(); c.translate(4f, -86f); c.rotate(7f); dst.set(-86f, -117f, 86f, 3f); c.drawBitmap(hat, null, dst, p); c.restore() }
             bElf -> { dst.set(-104f, -199f, 148f, -31f); c.drawBitmap(hat, null, dst, p) }
+            bFlowers -> { dst.set(-100f, -138f, 100f, -50f); c.drawBitmap(hat, null, dst, p) }
+            bStraw -> { dst.set(-135f, -178f, 135f, -44f); c.drawBitmap(hat, null, dst, p) }
             bWitch -> { dst.set(-136f, -256f, 143f, -53f); c.drawBitmap(hat, null, dst, p) }
             bAntler -> for (side in listOf(-1f, 1f)) {   // dos cuernos, uno a cada lado
                 c.save(); c.translate(46f * side, -82f); c.rotate(18f * side); if (side < 0) c.scale(-1f, 1f)
@@ -687,29 +690,44 @@ class EkoFaceRenderer(
     private val hipP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false); setShadowLayer(4f, 0f, 2f, 0x80281E3C.toInt()) }
     private val birthday get() = monthNow == 1 && dayNow == 24
     /** Gorro del día: dormido → gorro de dormir; si no, el de la fecha (cumple, Navidad, Halloween). */
-    // ---------- armario: lo que tú le pones (manda sobre el gorro de la fecha) ----------
+    // ---------- armario: los complementos especiales que has encontrado ----------
     private val bElf = art("hat-elf.webp"); private val bWitch = art("hat-witch.webp"); private val bAntler = art("hat-antler.webp")
-    /** id, arte, y qué tesoro hace falta encontrar (null = lo tiene desde siempre). */
-    private val closetItems = listOf(
-        Triple("nada", null, null), Triple("gafas", "glasses.webp", null), Triple("santa", "hat-santa.webp", null),
-        Triple("calabaza", "hat-pumpkin.webp", null), Triple("duende", "hat-elf.webp", "duende"), Triple("corona", "hat-crown.webp", "corona"),
-        Triple("bruja", "hat-witch.webp", "bruja"), Triple("reno", "hat-antler.webp", "reno"), Triple("cumple", "hat-party.webp", "cumple"))
-    private var wear = ""   // "" = automático según la fecha
-    private var closetOpen = false; private var closetAt = -99f
+    private val bFlowers = art("t/corona_flores.webp"); private val bStraw = art("t/sombrero_paja.webp"); private val bSunGlasses = art("t/gafas_sol.webp")
+    private val bScarf = art("scarf.webp"); private val bBowtie = art("bowtie.webp"); private val bCape = art("cape-vampire.webp")
+    private var wear = ""   // "" = automático según el día; "nada" = sin nada; si no, el id del complemento
+    private var ownedSet = emptySet<String>()
+    private fun refreshOwned() { ownedSet = runCatching { Treasures.owned(ctx).toSet() }.getOrDefault(emptySet()) }
+    private var closetOpen = false; private var closetAt = -99f; private var closetPage = 0
     private val closetBmps = HashMap<String, Bitmap>()
     private fun closetBmp(f: String) = closetBmps.getOrPut(f) { art(f) }
-    private fun wearsGlasses() = wear == "gafas"
-    private fun hatFor(dozing: Boolean): Bitmap? = when {
-        dozing -> bNightcap
-        wear.isNotEmpty() -> when (wear) {
-            "santa" -> bSanta; "calabaza" -> bPumpkin; "duende" -> bElf; "corona" -> bCrown
-            "bruja" -> bWitch; "reno" -> bAntler; "cumple" -> bParty; else -> null
+    /** Lo que lleva puesto ahora: lo que elegiste o, en automático, el de la fecha si ya lo tienes. */
+    private fun current(): String = when {
+        wear == "nada" -> ""
+        wear.isNotEmpty() -> wear
+        birthday && "cumple" in ownedSet -> "cumple"
+        (monthNow == 12 || (monthNow == 1 && dayNow <= 6)) && "santa" in ownedSet -> "santa"
+        ((monthNow == 10 && dayNow >= 25) || (monthNow == 11 && dayNow == 1)) && "calabaza" in ownedSet -> "calabaza"
+        crownOn -> "corona"
+        else -> ""
+    }
+    private fun hatFor(dozing: Boolean): Bitmap? = if (dozing) bNightcap else when (current()) {
+        "santa" -> bSanta; "calabaza" -> bPumpkin; "duende" -> bElf; "corona" -> bCrown; "bruja" -> bWitch
+        "reno" -> bAntler; "cumple" -> bParty; "corona_flores" -> bFlowers; "sombrero_paja" -> bStraw; else -> null
+    }
+    private val sunGlassesR = android.graphics.RectF(-64f, -3f, 64f, 44f); private val readGlassesR = android.graphics.RectF(-62f, -5f, 62f, 44.6f)
+    /** Gafas: las de sol si las elegiste; las de leer si las elegiste o, si las tienes, a veces por gusto. */
+    private fun drawGlasses(c: Canvas, t: Float, p: Paint) {
+        when {
+            current() == "gafas_sol" -> c.drawBitmap(bSunGlasses, null, sunGlassesR, p)
+            current() == "gafas" || (t < glassesUntil && "gafas" in ownedSet) -> c.drawBitmap(bGlasses, null, readGlassesR, p)
         }
-        birthday -> bParty
-        monthNow == 12 || (monthNow == 1 && dayNow <= 6) -> bSanta
-        (monthNow == 10 && dayNow >= 25) || (monthNow == 11 && dayNow == 1) -> bPumpkin
-        crownOn -> bCrown
-        else -> null
+    }
+    /** Lo que va en el cuello (bufanda, pajarita). */
+    private fun drawNeck(c: Canvas, p: Paint) {
+        when (current()) {
+            "bufanda" -> { dst.set(-49f, 10f, 51f, 135f); c.drawBitmap(bScarf, null, dst, p) }
+            "pajarita" -> { dst.set(-28f, 42f, 28f, 72.8f); c.drawBitmap(bBowtie, null, dst, p) }
+        }
     }
     // confeti del cumpleaños: x, y, velocidad, giro, color
     private val confCols = intArrayOf(0xFFF2907E.toInt(), 0xFFFFD25A.toInt(), 0xFF78BEF0.toInt(), 0xFF96D796.toInt(), 0xFFC896E6.toInt())
@@ -778,7 +796,7 @@ class EkoFaceRenderer(
             c.drawPath(headPath, headDim)
             c.save(); c.translate(-32f, 20f); c.drawPath(eyeClosed, inkDim); c.restore()
             c.save(); c.translate(32f, 20f); c.drawPath(eyeClosed, inkDim); c.restore()
-            if (t < glassesUntil || wearsGlasses()) { dst.set(-62f, -5f, 62f, 44.6f); c.drawBitmap(bGlasses, null, dst, imgDim) }
+            drawGlasses(c, t, imgDim); drawNeck(c, imgDim)
             drawHat(c, hatFor(dozing), imgDim)   // el mismo gorro que con la pantalla encendida, apagadito
             c.restore(); return
         }
@@ -807,6 +825,7 @@ class EkoFaceRenderer(
                 c.save(); c.rotate(12f + aL, -52f, 62f); c.drawOval(-74f, 58f, -46f, 126f, armL); c.restore()
                 c.save(); c.rotate(-12f + aR, 52f, 62f); c.drawOval(46f, 58f, 74f, 126f, armR); c.restore()
             }
+            if (current() == "capa") { dst.set(-110f, 8f, 110f, 172f); c.drawBitmap(bCape, null, dst, img) }   // la capa, por detrás
             c.drawRoundRect(-52f, 40f, 52f, 146f, 46f, 46f, bodyPaint)
             if (armsFront) {
                 c.save(); c.rotate(12f + aL, -52f, 62f); c.drawOval(-74f, 58f, -46f, 126f, armL); c.restore()
@@ -841,7 +860,8 @@ class EkoFaceRenderer(
             c.restore()
         }
         // a veces, porque le apetece, se pone las gafas
-        if ((t < glassesUntil || wearsGlasses()) && !dozing) { dst.set(-62f, -5f, 62f, 44.6f); c.drawBitmap(bGlasses, null, dst, img) }
+        if (!dozing) drawGlasses(c, t, img)
+        drawNeck(c, img)
         drawHat(c, hatFor(dozing), img)
         val playing = t - playAt in 0f..4f
         if (doing == 4 || playing) {
@@ -1145,25 +1165,32 @@ class EkoFaceRenderer(
             if (op > .3f && it != null && b != null) {
                 val ap = ((op - .3f) / .5f).coerceIn(0f, 1f)
                 val pop = (1f - (1f - ap) * (1f - ap)) * (1f + .18f * sin(ap * PI.toFloat()))
-                giftGlow.shader = RadialGradient(X(233f), X(300f), X(120f), intArrayOf(0x99FFECAA.toInt(), 0x00FFECAA), null, Shader.TileMode.CLAMP)
-                c.drawCircle(X(233f), X(300f), X(120f), giftGlow)
+                val tc = tierGlow(it.tier); val gr = if (it.tier == Treasures.Tier.ESPECIAL) 150f else 120f
+                giftGlow.shader = RadialGradient(X(233f), X(300f), X(gr), intArrayOf(tc, tc and 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+                c.drawCircle(X(233f), X(300f), X(gr), giftGlow)
                 drawSparks(c, t, ap)
                 bmpAt(c, b, 233f, 300f + sin(t * 2f) * 6f, 120f * pop)
-                if (ap > .6f) drawPill(c, it.name, 372f, 22f, "NUEVO · ${Treasures.owned(ctx).size} de ${Treasures.all.size}")
+                if (ap > .6f) { pillS.color = tierText(it.tier); drawPill(c, it.name, 372f, 22f, "${it.tier.label} · NUEVO · ${ownedSet.size} de ${Treasures.all.size}") }
             }
         }
         if (!far && giftPhase == 0 && t < closeSayUntil && !galleryOpen) drawSpeech(c, closeSay, 250f)
     }
+    private fun tierGlow(t: Treasures.Tier) = when (t) { Treasures.Tier.COMUN -> 0x99FFECC8.toInt(); Treasures.Tier.RARO -> 0xA07CC4FF.toInt(); Treasures.Tier.ESPECIAL -> 0xCCFFD04A.toInt() }
+    private fun tierText(t: Treasures.Tier) = when (t) { Treasures.Tier.COMUN -> 0xFFB0937A.toInt(); Treasures.Tier.RARO -> 0xFF4F9AD6.toInt(); Treasures.Tier.ESPECIAL -> 0xFFD38E1E.toInt() }
     private fun openGift() {
         val t = now()
         val item = Treasures.open(ctx) ?: run { giftPhase = 0; giftPending = 0; return }
         giftItem = item; giftBmp = tBmp(item); giftPending = Treasures.pending(ctx).size
+        refreshOwned()
         giftPhase = 2; openAt = t; Buzz.joy(ctx); Voice.giggle(ctx)
+        if (item.tier == Treasures.Tier.ESPECIAL) scope.launch { kotlinx.coroutines.delay(450); Buzz.joy(ctx) }   // especial: vibra más
     }
     private fun giftDone() {
         val t = now(); val it = giftItem
         giftPhase = 0; hello = t + .4f; nextHide = t + 40f
-        closeSay = listOf("¡${it?.name}! ¡Qué suerte!", "¡Lo guardo con mis tesoros!", "¡Mira lo que hemos encontrado!").random()
+        if (it?.tier == Treasures.Tier.ESPECIAL) { wear = it.id; Needs.prefs(ctx).edit().putString("wear", wear).apply() }
+        closeSay = if (it?.tier == Treasures.Tier.ESPECIAL) "¡Me lo pongo! Ya está en mi armario"
+            else listOf("¡${it?.name}! ¡Qué suerte!", "¡Lo guardo con mis tesoros!", "¡Mira lo que hemos encontrado!").random()
         closeSayUntil = t + 4.5f
         Voice.say(ctx, closeSay, Voice.Mood.HAPPY)
     }
@@ -1172,32 +1199,42 @@ class EkoFaceRenderer(
     private val galQ = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFCDBEB4.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, 700, false) }
     private val selP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF2A08E.toInt(); style = Paint.Style.STROKE }
     private fun closetCell(i: Int) = floatArrayOf(233f + (i % 3 - 1) * 100f, 158f + (i / 3) * 92f)
+    private val wearables = Treasures.all.filter { it.tier == Treasures.Tier.ESPECIAL }
+    private val closetPages get() = (wearables.size + 1 + 7) / 8
+    /** Casillas de la página: "nada" primero, luego los complementos; la novena casilla pasa de página. */
+    private fun closetSlots(): List<Treasures.T?> = (listOf<Treasures.T?>(null) + wearables).drop(closetPage * 8).take(8)
     private fun drawCloset(c: Canvas) {
         galBg.shader = LinearGradient(0f, 0f, 0f, h, 0xFFF6EEE4.toInt(), 0xFFE8DACE.toInt(), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, galBg)
-        val owned = Treasures.owned(ctx).toSet()
-        galT.textSize = X(22f); c.drawText("Accesorios", X(233f), X(96f), galT)
-        for ((i, it) in closetItems.withIndex()) {
-            val (id, file, need) = it; val (cx, cy) = closetCell(i).let { a -> a[0] to a[1] }
+        val have = wearables.count { it.id in ownedSet }
+        galT.textSize = X(22f); c.drawText("Armario  $have/${wearables.size}", X(233f), X(96f), galT)
+        for ((i, it) in closetSlots().withIndex()) {
+            val cc = closetCell(i); val cx = cc[0]; val cy = cc[1]
             c.drawRoundRect(X(cx - 42f), X(cy - 38f), X(cx + 42f), X(cy + 38f), X(22f), X(22f), cell)
-            if (id == wear || (id == "nada" && wear == "nada")) { selP.strokeWidth = X(4f); c.drawRoundRect(X(cx - 42f), X(cy - 38f), X(cx + 42f), X(cy + 38f), X(22f), X(22f), selP) }
+            val on = if (it == null) wear == "nada" else wear == it.id
+            if (on) { selP.strokeWidth = X(4f); c.drawRoundRect(X(cx - 42f), X(cy - 38f), X(cx + 42f), X(cy + 38f), X(22f), X(22f), selP) }
             when {
-                need != null && need !in owned -> { galQ.textSize = X(30f); c.drawText("?", X(cx), X(cy + 11f), galQ) }
-                file == null -> { galQ.textSize = X(18f); c.drawText("nada", X(cx), X(cy + 6f), galQ) }
-                else -> { val b = closetBmp(file); bmpAt(c, b, cx, cy, min(54f, 64f * b.height / b.width)) }
+                it == null -> { galQ.textSize = X(18f); c.drawText("nada", X(cx), X(cy + 6f), galQ) }
+                it.id !in ownedSet -> { galQ.textSize = X(30f); c.drawText("?", X(cx), X(cy + 11f), galQ) }
+                else -> { val b = closetBmp(it.art); bmpAt(c, b, cx, cy, min(54f, 64f * b.height / b.width)) }
             }
         }
+        val nv = closetCell(8)
+        c.drawRoundRect(X(nv[0] - 42f), X(nv[1] - 38f), X(nv[0] + 42f), X(nv[1] + 38f), X(22f), X(22f), cell)
+        galQ.textSize = X(17f); c.drawText(if (closetPage < closetPages - 1) "más ›" else "‹ volver", X(nv[0]), X(nv[1] + 6f), galQ)
         galT.textSize = X(14f); c.drawText(if (wear.isEmpty()) "ahora: según el día" else "toca uno para probártelo", X(233f), X(424f), galT)
     }
     private fun closetTap(x: Float, y: Float) {
-        val owned = Treasures.owned(ctx).toSet()
-        for ((i, it) in closetItems.withIndex()) {
+        closetAt = now()
+        val nv = closetCell(8)
+        if (abs(x - nv[0]) < 44f && abs(y - nv[1]) < 40f) { closetPage = (closetPage + 1) % closetPages; Buzz.tick(ctx); return }
+        for ((i, it) in closetSlots().withIndex()) {
             val cc = closetCell(i)
             if (abs(x - cc[0]) < 44f && abs(y - cc[1]) < 40f) {
-                val need = it.third
-                if (need != null && need !in owned) { Buzz.tick(ctx); closeSay = "Ese aún no lo hemos encontrado"; closeSayUntil = now() + 2.5f; closetOpen = false; return }
+                if (it != null && it.id !in ownedSet) { Buzz.tick(ctx); closeSay = "Ese aún no lo hemos encontrado"; closeSayUntil = now() + 2.5f; closetOpen = false; return }
+                val id = it?.id ?: "nada"
                 // tocar el que ya lleva lo deja en automático (según el día)
-                wear = if (wear == it.first) "" else it.first
+                wear = if (wear == id) "" else id
                 Needs.prefs(ctx).edit().putString("wear", wear).apply()
                 closetOpen = false; val t = now(); hello = t; cheerUntil = t + 1.2f
                 closeSay = if (wear.isEmpty()) "Vale, me visto según el día" else if (wear == "nada") "¡Así, al natural!" else listOf("¡Me queda genial!", "¿A que estoy guapo?", "¡Me encanta!").random()
@@ -1217,7 +1254,11 @@ class EkoFaceRenderer(
             val cx = 233f + (i % 3 - 1) * 100f; val cy = 158f + (i / 3) * 92f
             c.drawRoundRect(X(cx - 42f), X(cy - 38f), X(cx + 42f), X(cy + 38f), X(22f), X(22f), cell)
             // cada tesoro cabe entero en su casilla (máx. 64 de ancho y 54 de alto), sea alto o apaisado
-            if (it.id in owned) { val tb = tBmp(it); bmpAt(c, tb, cx, cy, min(54f, 64f * tb.height / tb.width)) }
+            if (it.id in owned) {
+                selP.color = tierText(it.tier); selP.strokeWidth = X(3f)
+                c.drawRoundRect(X(cx - 42f), X(cy - 38f), X(cx + 42f), X(cy + 38f), X(22f), X(22f), selP); selP.color = 0xFFF2A08E.toInt()
+                val tb = tBmp(it); bmpAt(c, tb, cx, cy, min(54f, 64f * tb.height / tb.width))
+            }
             else { galQ.textSize = X(30f); c.drawText("?", X(cx), X(cy + 11f), galQ) }
         }
         galT.textSize = X(14f)
@@ -1240,6 +1281,7 @@ class EkoFaceRenderer(
         runCatching { Pulse.channel(ctx); Pulse.schedule(ctx) }   // sin app: la esfera programa los avisos de Eko
         giftPending = runCatching { Treasures.pending(ctx).size }.getOrDefault(0)
         wear = Needs.prefs(ctx).getString("wear", "") ?: ""
+        refreshOwned()
         // pantalla apagada o esfera oculta: se apagan todos los sensores (pasos en vivo e inclinación)
         scope.launch { watchState.isVisible.collect { if (it == true) onVisible() else { live.stop(); tiltStop(); gameOn = false } } }
         // al levantar la muñeca (sale del modo siempre encendida): botecito de saludo, sin sonido ni texto

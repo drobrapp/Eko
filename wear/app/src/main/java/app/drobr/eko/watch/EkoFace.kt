@@ -117,7 +117,7 @@ class EkoFaceRenderer(
     // hipo y rutina de pasos
     private var hipAt = -99f; private var nextHip = 200f + Random.nextFloat() * 200f
     private var stepsSeen = -1; private var stepsChangedMs = System.currentTimeMillis(); private var lastNudgeMs = 0L
-    private var snowy = false
+    private var snowy = false; private var lastTouch = -99f
     // regalos: 0 nada, 1 esperando a que lo abras, 2 abierto (se ve el tesoro)
     private var giftPhase = 0; private var giftAt = -99f; private var openAt = -99f; private var giftT = 0f
     private var giftItem: Treasures.T? = null; private var giftBmp: Bitmap? = null; private var giftPending = 0
@@ -175,6 +175,7 @@ class EkoFaceRenderer(
     }
 
     private fun tiltStart() {
+        if (watchState.isVisible.value != true) return
         tiltUntil = now() + 6f
         if (tiltOn) return
         val sm = ctx.getSystemService(android.hardware.SensorManager::class.java) ?: return
@@ -265,6 +266,7 @@ class EkoFaceRenderer(
         if (tapType != TapType.UP) return
         val x = tapEvent.xPos / u; val y = tapEvent.yPos / u
         Quiet.interactUntil = System.currentTimeMillis() + 15_000L
+        lastTouch = now()
         // sin permisos todavía: abre la pantallita que los pide (una vez por encendido de la esfera)
         if (!permAsked && PermActivity.wanted().any { ctx.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }) {
             permAsked = true; runCatching { ctx.startActivity(Intent(ctx, PermActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return
@@ -1160,8 +1162,9 @@ class EkoFaceRenderer(
     init {
         runCatching { Pulse.channel(ctx); Pulse.schedule(ctx) }   // sin app: la esfera programa los avisos de Eko
         giftPending = runCatching { Treasures.pending(ctx).size }.getOrDefault(0)
-        scope.launch { watchState.isVisible.collect { if (it == true) onVisible() } }
+        // pantalla apagada o esfera oculta: se apagan todos los sensores (pasos en vivo e inclinación)
+        scope.launch { watchState.isVisible.collect { if (it == true) onVisible() else { live.stop(); tiltStop(); gameOn = false } } }
         // al levantar la muñeca (sale del modo siempre encendida): botecito de saludo, sin sonido ni texto
-        scope.launch { watchState.isAmbient.collect { if (it == false) { onWake(); live.start() } else live.stop() } }
+        scope.launch { watchState.isAmbient.collect { if (it == false) { onWake(); if (watchState.isVisible.value == true) live.start() } else { live.stop(); tiltStop() } } }
     }
 }

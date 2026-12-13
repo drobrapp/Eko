@@ -81,13 +81,8 @@ class Pulse : BroadcastReceiver() {
         val p = Needs.prefs(ctx)
         val now = System.currentTimeMillis()
         if (now - p.getLong("lastCall", 0) < MIN_GAP || now < p.getLong("snooze", 0)) return
-        val n = s.lowest()
-        if (s[n] > 35f) { moment(ctx, s, st); return }
-        p.edit().putLong("lastCall", now).putString("calling", n.key).apply()
-        val text = Lines.call(n)
-        notify(ctx, n, text)
-        Buzz.call(ctx, n)
-        Voice.say(ctx, text, if (n == Need.JUEGO) Voice.Mood.ASK else Voice.Mood.SAD, 480f, 0.9f)
+        // ya no avisa por necesidades: solo mensajes por gusto, 2-4 al día
+        moment(ctx, s, st)
     }
 
     /** Mensajes por gusto, no por necesidad: 2-4 al día, con personalidad. */

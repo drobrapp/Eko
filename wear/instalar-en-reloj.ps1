@@ -64,6 +64,7 @@ if ($res -match 'UPDATE_INCOMPATIBLE|signatures do not match') {
   & $adb -s $addr uninstall app.drobr.eko
   & $adb -s $addr install $apk
 }
-& $adb -s $addr shell am start -n app.drobr.eko/app.drobr.eko.watch.MainActivity | Out-Null
+# Ya no hay app: intenta poner la esfera de Eko directamente (si el reloj no lo permite, se elige a mano)
+& $adb -s $addr shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation set-watchface --ecn component app.drobr.eko/app.drobr.eko.watch.EkoFace 2>&1 | Out-Null
 Write-Host ''
-Write-Host 'Listo. Mira el reloj :)'
+Write-Host 'Listo. Si no ves a Eko, manten pulsada la esfera del reloj y elige Eko.'

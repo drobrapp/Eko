@@ -118,7 +118,9 @@ class EkoFaceRenderer(
     // hipo y rutina de pasos
     private var hipAt = -99f; private var nextHip = 200f + Random.nextFloat() * 200f
     private var stepsSeen = -1; private var stepsChangedMs = System.currentTimeMillis(); private var lastNudgeMs = 0L
-    private var snowy = false; private var lastTouch = -99f; private var lastWxTry = -999f
+    private var snowy = false; private var lastTouch = -99f
+    private var lastWxTry = -999f
+    private var riseUntil = -9f; private var riseT = 0f   // sube un poco (comer, mimos, pillarlo a sus cosas)
     // regalos: 0 nada, 1 esperando a que lo abras, 2 abierto (se ve el tesoro)
     private var giftPhase = 0; private var giftAt = -99f; private var openAt = -99f; private var giftT = 0f
     private var giftItem: Treasures.T? = null; private var giftBmp: Bitmap? = null; private var giftPending = 0
@@ -386,9 +388,9 @@ class EkoFaceRenderer(
         Buzz.thanks(ctx)
         val t = now()
         when (n) { Need.HAMBRE -> eatAt = t; Need.CARINO -> petAt = t; else -> {} }
-        val dur = if (n == Need.HAMBRE || n == Need.CARINO || n == Need.JUEGO) 4.2f else 3.5f
-        sayLine = if (n == Need.HAMBRE) "Ñam, ñam…" else Lines.thanks(n); sayUntil = t + dur
-        askNeed = null; askUntil = t + dur
+        // no se aleja: vuelve a asomarse y sube un poco más para que se vea cómo come o recibe mimos
+        back(); riseUntil = t + 3.6f
+        closeSay = if (n == Need.HAMBRE) "Ñam, ñam…" else Lines.thanks(n); closeSayUntil = t + 4.2f
         EkoTile.refresh(ctx)
     }
 
@@ -902,7 +904,7 @@ class EkoFaceRenderer(
         if (ep in 0f..3f) {
             // vuela del botón a sus manos y le da tres mordiscos
             val fly = (ep / .5f).coerceIn(0f, 1f); val e = 1f - (1f - fly) * (1f - fly)
-            val cx = X(98f) + (mx - X(98f)) * e; val cy = X(304f) + (my + 34f * k - X(304f)) * e - sin(fly * PI.toFloat()) * X(40f)
+            val cx = X(78f) + (mx - X(78f)) * e; val cy = X(292f) + (my + 34f * k - X(292f)) * e - sin(fly * PI.toFloat()) * X(40f)
             val sz = X(58f) - X(10f) * e
             val bites = ((ep - .8f) / .7f).toInt().let { if (ep < .8f) 0 else it + 1 }.coerceAtMost(4)
             if (bites < 4) {
@@ -957,19 +959,29 @@ class EkoFaceRenderer(
         c.drawPath(tail, bubble)
         c.drawText(text, X(233f), X(y) + bh / 2 + X(size * .35f), bubbleText)
     }
-    private fun drawBubble(c: Canvas, text: String, a: Float) = drawSpeech(c, text, 196f, a, 19f)
+    private fun drawBubble(c: Canvas, text: String, a: Float) = drawSpeech(c, text, 176f, a, 19f)
     private val iconShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(0f, 0f, 1f, intArrayOf(0x55382818, 0x00382818), null, Shader.TileMode.CLAMP)
     }
     // el hueco de SUENO ahora es el armario (dormir ya es automático)
-    private val menuPos = listOf(Need.HAMBRE to floatArrayOf(98f, 304f), Need.SUENO to floatArrayOf(368f, 304f),
-        Need.JUEGO to floatArrayOf(142f, 392f), Need.CARINO to floatArrayOf(324f, 392f))
+    private val menuPos = listOf(Need.HAMBRE to floatArrayOf(78f, 292f), Need.SUENO to floatArrayOf(388f, 292f),
+        Need.JUEGO to floatArrayOf(96f, 384f), Need.CARINO to floatArrayOf(370f, 384f))
     private fun menuIcon(n: Need) = when (n) { Need.HAMBRE -> bCookie; Need.JUEGO -> bBall; Need.SUENO -> bHanger; Need.CARINO -> bHeart }
     private val bHanger = art("clay/hanger.webp")
+    private val btnShadow = HashMap<Bitmap, Pair<Bitmap, IntArray>>()
+    private val btnShadowP = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = 0xFF3A2C46.toInt() }
     private fun drawButton(c: Canvas, b: Bitmap, x: Float, y: Float, col: Int, a: Float, wants: Boolean = false) {
         val bob = if (wants) -abs(sin(now() * 5f)) * 10f else sin(now() * 3f + x) * 2f
-        val s = X(if (wants) 56f else 50f); val hh = s * b.height / b.width
+        // mismo "peso" visual para todos: los apaisados (la percha) salen más anchos, no más pequeños
+        val base = X((if (wants) 58f else 52f) * (if (b === bHanger) 1.55f else 1f))
+        val ar = b.width.toFloat() / b.height; val s = base * kotlin.math.sqrt(ar); val hh = base / kotlin.math.sqrt(ar)
         c.save(); c.translate(0f, X(bob))
+        // sombra suave debajo, para que se despegue del cielo
+        val (sb, off) = btnShadow.getOrPut(b) { val o = IntArray(2); b.extractAlpha(Paint().apply { maskFilter = android.graphics.BlurMaskFilter(b.width / 18f, android.graphics.BlurMaskFilter.Blur.NORMAL) }, o) to o }
+        val k = s / b.width
+        btnShadowP.alpha = (a * 140).toInt()
+        dst.set(X(x) - s / 2 + off[0] * k, X(y) - hh / 2 + off[1] * k + X(4f), X(x) - s / 2 + (off[0] + sb.width) * k, X(y) - hh / 2 + (off[1] + sb.height) * k + X(4f))
+        c.drawBitmap(sb, null, dst, btnShadowP)
         img.alpha = (a * 255).toInt(); dst.set(X(x) - s / 2, X(y) - hh / 2, X(x) + s / 2, X(y) + hh / 2); c.drawBitmap(b, null, dst, img); img.alpha = 255
         c.restore()
     }
@@ -993,9 +1005,10 @@ class EkoFaceRenderer(
         if (t - lastReload > 30f) { s = Needs.load(ctx); lastReload = t }
         if (far && t > askUntil && t > sayUntil) back()
         if (ambient) { doing = 0; tiltStop() } else if (t > tiltUntil) tiltStop()
-        if (doing != 0 && !noticed && t >= noticeAt) { noticed = true; hello = t; sayLine = greets.random(); sayUntil = t + 2.4f }
-        if (doing != 0 && noticed && t > noticeAt + 2.6f) doing = 0
-        farT += ((if ((far || doing != 0) && !ambient) 1f else 0f) - farT) * min(1f, dt * 6f)
+        if (doing != 0 && !noticed && t >= noticeAt) { noticed = true; hello = t }
+        if (doing != 0 && noticed && t > noticeAt + 1.6f) { doing = 0; closeSay = greets.random(); closeSayUntil = t + 2.8f }
+        farT += ((if (far && !ambient) 1f else 0f) - farT) * min(1f, dt * 6f)
+        riseT += ((if ((t < riseUntil || doing != 0) && !ambient && !far) 1f else 0f) - riseT) * min(1f, dt * 5f)
         live.tick(); walkingYou = live.walkingNow && !asleep()
         if (t - lastCheck > 30f) {
             lastCheck = t
@@ -1028,15 +1041,16 @@ class EkoFaceRenderer(
         if (ambient) canvas.drawColor(Color.BLACK) else drawSky(canvas, dt, t, zonedDateTime)
 
         // de cerca (cabeza grande, ojos y mejillas) → lejos (de cintura para arriba, más pequeño)
-        val k = X(.574f * (2.7f + (1.7f - 2.7f) * farT))
-        var eyesY = X(424f + (372f - 424f) * farT + 250f * max(hideT, giftT))
+        // menú: un pelín más pequeño y en su sitio (sin alejarse); acciones: asoma más hasta que se le ven boca y manos
+        val k = X(.574f * (2.7f + (2.2f - 2.7f) * farT))
+        var eyesY = X(424f + (410f - 424f) * farT + (318f - 424f) * riseT + 250f * max(hideT, giftT))
         if (gameOn && !ambient) {
             // escondite: asoma por abajo, por arriba (bocabajo) o por los lados
             eyesY = X(424f + 250f * (1f - peekAmt(t)))
             canvas.save(); canvas.rotate(gameAngle, X(233f), X(233f))
             drawEko(canvas, X(233f), eyesY, k, t, false, false)
             canvas.restore()
-        } else if (max(hideT, giftT) < .98f) drawEko(canvas, X(233f), eyesY, k, t, ambient, farT > .3f)
+        } else if (max(hideT, giftT) < .98f) drawEko(canvas, X(233f), eyesY, k, t, ambient, farT > .3f || riseT > .15f)
 
         if (!ambient && farT < .3f && hideT < .3f) {
             // vaho cuando hace frío
@@ -1173,7 +1187,7 @@ class EkoFaceRenderer(
                 if (ap > .6f) { pillS.color = tierText(it.tier); drawPill(c, it.name, 372f, 22f, "${it.tier.label} · NUEVO · ${ownedSet.size} de ${Treasures.all.size}") }
             }
         }
-        if (!far && giftPhase == 0 && t < closeSayUntil && !galleryOpen) drawSpeech(c, closeSay, 250f)
+        if (!far && giftPhase == 0 && t < closeSayUntil && !galleryOpen && riseT < .3f) drawSpeech(c, closeSay, 250f)
     }
     private fun tierGlow(t: Treasures.Tier) = when (t) { Treasures.Tier.COMUN -> 0x99FFECC8.toInt(); Treasures.Tier.RARO -> 0xA07CC4FF.toInt(); Treasures.Tier.ESPECIAL -> 0xCCFFD04A.toInt() }
     private fun tierText(t: Treasures.Tier) = when (t) { Treasures.Tier.COMUN -> 0xFFB0937A.toInt(); Treasures.Tier.RARO -> 0xFF4F9AD6.toInt(); Treasures.Tier.ESPECIAL -> 0xFFD38E1E.toInt() }
@@ -1269,7 +1283,7 @@ class EkoFaceRenderer(
     private fun pace(t: Float) {
         val busy = far || t - hello < 2f || t - squishAt < 1f || t < cheerUntil || t - eatAt < 3.6f || t - petAt < 3.6f ||
             t - sneezeAt < 1f || t - yawnAt in -.2f..1.8f || farT in .01f..0.99f || hideT in .01f..0.99f ||
-            walkingYou || rainy || snowy || birthday || doing != 0 || t < tiltUntil || t - hipAt < 4f || t < blushUntil || t < grumpyUntil || giftPhase != 0 || giftT in .01f..0.99f || t - playAt < 4.2f || gameOn
+            walkingYou || rainy || snowy || birthday || doing != 0 || t < tiltUntil || t - hipAt < 4f || t < blushUntil || t < grumpyUntil || giftPhase != 0 || giftT in .01f..0.99f || t - playAt < 4.2f || gameOn || riseT in .01f..0.99f || t < riseUntil
         val want = if (busy) 33L else 66L
         if (interactiveDrawModeUpdateDelayMillis != want) interactiveDrawModeUpdateDelayMillis = want
     }

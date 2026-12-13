@@ -85,6 +85,7 @@ class EkoFaceRenderer(
     private fun now() = (System.nanoTime() - t0) / 1e9f
     private var last = 0f
     private var u = 1f; private var w = 0f; private var h = 0f
+    private val visibleNow = watchState.isVisible   // para saber desde cualquier sitio si la esfera se está viendo
     private fun X(v: Float) = v * u
 
     // ---------- estado de Eko en la esfera ----------
@@ -175,7 +176,7 @@ class EkoFaceRenderer(
     }
 
     private fun tiltStart() {
-        if (watchState.isVisible.value != true) return
+        if (visibleNow.value != true) return
         tiltUntil = now() + 6f
         if (tiltOn) return
         val sm = ctx.getSystemService(android.hardware.SensorManager::class.java) ?: return
